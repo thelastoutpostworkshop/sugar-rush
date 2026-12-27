@@ -422,6 +422,20 @@ struct Ramp {
   float at(int i) const { return start+step*i; }
 };
 
+// The original theme peaks are about one quarter of the effect peaks.
+// Keep the trim separate from the region fades, speech ducking and sliders.
+constexpr float musicTrim = 4.f;
+
+// Round off only the loudest coincident peaks. Below the knee the sum is
+// unchanged. Above it the slope starts at 1 and approaches the P7 ceiling.
+int mixSample(int sample) {
+  constexpr int knee = 6100, headroom = 7500 - knee;
+  const int over = (sample < 0 ? -sample : sample) - knee;
+  if (over <= 0) return sample;
+  const int level = knee + over * headroom / (over + headroom);
+  return sample < 0 ? -level : level;
+}
+
 struct Playback {
   Mixer fx;
   Score::Track track;
@@ -447,10 +461,10 @@ struct Playback {
     if (next<fxGain-.10f) next=fxGain-.10f;
     const float delta = (next-fxGain)/frames;
     for (int i=0; i<frames; ++i) {
-      float mix = line[i]*music.at(i)+speech.sample()*voice.at(i);
+      float mix = line[i]*musicTrim*music.at(i)+speech.sample()*voice.at(i);
       if (stop) mix *= float(frames-1-i)/(frames-1);
-      int sample = int(mix+fxGain*effects.at(i)*stereo[2*i]);
-      stereo[2*i] = stereo[2*i+1] = sample < -7500 ? -7500 : sample > 7500 ? 7500 : sample;
+      const int sample = int(mix+fxGain*effects.at(i)*stereo[2*i]);
+      stereo[2*i] = stereo[2*i+1] = mixSample(sample);
       fxGain += delta;
     }
     fxGain = next;
@@ -612,7 +626,7 @@ void play(Fx fx, int strength, unsigned hit) {
 }
 
 #if SUGAR_RUSH_TESTS
-const char* checkEffects(unsigned& effects, unsigned& peak) {
+const char* checkEffects(unsigned& effects, unsigned& peak, MusicCheck* music) {
   effects = peak = 0;
   if (!task || !speaker) return "audio not initialized";
 
@@ -689,20 +703,25 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
   for (auto sample : pcm) if (sample) return "mute not silent";
 
   // Check each intro and each complete spoken line without touching I2S,
-  // the live player, any pending requests or the user's volume settings.
+  // the live player or any pending requests. Measure at full fader settings
+  // so a quiet theme fails independently of the user's saved preferences.
+  constexpr int introBlocks = 100;  // first half second, including fade-in
+  unsigned minRms = 7500;
   for (unsigned id=1; id<=Score::regions+voices; ++id) {
     audit = {};
     const unsigned song = id<=Score::regions ? id : 0;
     if (!song) audit.speech.request(id-Score::regions);
     unsigned audible = 0;
     uint32_t signature = 2166136261u;
-    for (int block=0; block<(song ? 100 : 330); ++block) {
+    uint64_t energy = 0;
+    for (int block=0; block<(song ? introBlocks : 330); ++block) {
       bool active = audit.render(pcm,song,false);
       for (int i=0; i<frames; ++i) {
         const int value = pcm[2*i];
         if (value != pcm[2*i+1]) return "mix stereo mismatch";
         const unsigned level = value<0 ? -value : value;
         if (level>=7500) return "mix hit limiter";
+        if (song) energy += level*level;
         if (level>peak) peak=level;
         if (level>64) ++audible;
         signature = (signature ^ uint16_t(value)) * 16777619u;
@@ -714,9 +733,21 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
       if (block%100==99) vTaskDelay(1);
     }
     if (audible<frames || audit.speech.pcm) return "music or speech duration";
+    if (song) {
+      const unsigned rms = unsigned(sqrtf(float(energy)/(introBlocks*frames)));
+      if (rms<minRms) minRms=rms;
+    }
     if (const char* failure = record(signature)) return failure;
     if (audit.render(pcm,0,true) || pcm[2*frames-1]) return "mix mute";
   }
+
+  if (minRms<400) return "music intro too quiet";
+  if (music) *music={minRms,muted ? 0u : percent,region ? sliders.music : 0u};
+
+  // Loud overlaps must stay below the output limit without flat-topping.
+  if (mixSample(6000)!=6000 || mixSample(8000)<=6100 ||
+      mixSample(8000)>=mixSample(12000) || mixSample(12000)>=7500 ||
+      mixSample(-12000)!=-mixSample(12000)) return "music headroom";
 
   // Start all three sources together. Solo each in turn, check its level,
   // then close the fader mid-playback and verify silence on both slots.

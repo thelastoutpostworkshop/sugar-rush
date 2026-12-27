@@ -198,10 +198,14 @@ const char* controls(JsonObject metrics) {
 
 const char* audio(JsonObject metrics) {
     unsigned effects = 0, peak = 0;
-    const char* failure = Sound::checkEffects(effects,peak);
+    Sound::MusicCheck music;
+    const char* failure = Sound::checkEffects(effects,peak,&music);
     metrics["effects"] = effects;
     metrics["peak"] = peak;
     if (!failure) {
+        metrics["min_intro_rms"]=music.minIntroRms;
+        metrics["master_pct"]=music.masterPercent;
+        metrics["music_pct"]=music.musicPercent;
         metrics["themes"]=20;
         metrics["channels"]=3;
         metrics["voices"]=5;

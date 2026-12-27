@@ -25,6 +25,9 @@ void announce(Voice voice);
 void play(Fx fx, int strength = 1, unsigned hit = 0);
 #if SUGAR_RUSH_TESTS
 // Silent check for the serial test profile. A null result means success.
-const char* checkEffects(unsigned& effects, unsigned& peak);
+struct MusicCheck {
+  unsigned minIntroRms = 0, masterPercent = 0, musicPercent = 0;
+};
+const char* checkEffects(unsigned& effects, unsigned& peak, MusicCheck* music = nullptr);
 #endif
 }  // namespace Sound
