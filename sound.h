@@ -12,6 +12,8 @@ enum class Voice { Sweet = 1, Amazing, SugarStorm };
 // Call from the game loop. A failed begin leaves the game playable in silence.
 bool begin();
 void mute(bool muted);
+// Master level for music, voice and effects. Defaults to 100%. Mute is separate.
+void volume(unsigned percent);
 // Region 1..10 selects its loop. Zero fades out music independently.
 void music(unsigned region);
 void announce(Voice voice);

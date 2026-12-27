@@ -381,31 +381,55 @@ struct Playback {
   }
 };
 
+constexpr unsigned boundedVolume(unsigned percent) {
+  return percent > 100 ? 100 : percent;
+}
+
+// Apply the master level after both limiters, including the effects-only path.
+// Ramp over one 5 ms block. At rest the next cue starts at the selected level.
+struct Master {
+  int level = 100;
+  void apply(int16_t* stereo, int target, bool playing) {
+    if (!playing) level = target;
+    if (level == 100 && target == 100) return;
+    int gain = level * (frames-1);
+    const int step = target - level;
+    for (int i=0; i<frames; ++i) {
+      const int sample = stereo[2*i] * gain / (100 * (frames-1));
+      stereo[2*i] = stereo[2*i+1] = sample;
+      gain += step;
+    }
+    level = target;
+  }
+};
+
 i2s_chan_handle_t speaker = nullptr;
 TaskHandle_t task = nullptr;
 bool muted = false;
-unsigned region = 0;
+unsigned region = 0, percent = 100;
 // Independent mailboxes let an announcement and candy hit start together.
 constexpr uint32_t Settings = 1, Effect = 2, Announcement = 4, Silent = 256;
-std::atomic<uint32_t> settings{0}, effect{0}, announcement{0};
+std::atomic<uint32_t> settings{100u << 16}, effect{0}, announcement{0};
 
 void publish() {
-  settings.store(region | (muted ? Silent : 0));
+  settings.store(region | (muted ? Silent : 0) | (percent << 16));
   if (task) xTaskNotify(task,Settings,eSetBits);
 }
 
 void worker(void*) {
   static Playback player;
+  Master master;
   int16_t samples[frames * 2];
   bool busy = false;
-  unsigned musicId = 0;
+  unsigned musicId = 0, target = 100;
   for (;;) {
     uint32_t flags;
     bool stop = false;
     if (xTaskNotifyWait(0, UINT32_MAX, &flags, busy ? 0 : portMAX_DELAY)) {
       const unsigned state = settings.load();
-      stop = state & Silent;
-      musicId = stop ? 0 : state;
+      target = state >> 16;
+      stop = (state & Silent) || !target;
+      musicId = stop ? 0 : state & 255;
       if (!stop && (flags & Effect)) {
         const uint32_t event = effect.exchange(0);
         if (event) player.fx.trigger(Fx(event & 255), int((event >> 8) & 255), event >> 16);
@@ -415,7 +439,9 @@ void worker(void*) {
         if (line) player.speech.request(line);
       }
     }
+    const bool playing = busy;
     busy = player.render(samples,musicId,stop);
+    master.apply(samples,target,playing);
     size_t sent = 0;
     if (i2s_channel_write(speaker, samples, sizeof(samples), &sent, 40) != ESP_OK ||
         sent != sizeof(samples)) {
@@ -459,6 +485,13 @@ void mute(bool value) {
   publish();
 }
 
+void volume(unsigned value) {
+  value = boundedVolume(value);
+  if (percent == value) return;
+  percent = value;
+  publish();
+}
+
 void music(unsigned id) {
   if (id > Score::regions) id = 0;
   if (region == id) return;
@@ -467,13 +500,13 @@ void music(unsigned id) {
 }
 
 void announce(Voice voice) {
-  if (!task || muted) return;
+  if (!task || muted || !percent) return;
   announcement.store(unsigned(voice));
   xTaskNotify(task,Announcement,eSetBits);
 }
 
 void play(Fx fx, int strength, unsigned hit) {
-  if (!task || muted) return;
+  if (!task || muted || !percent) return;
   const int limit = variations(fx);
   const unsigned depth = strength < 1 ? 1 : strength > limit ? limit : strength;
   effect.store((hit << 16) | (depth << 8) | unsigned(fx));
@@ -584,6 +617,27 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
     if (const char* failure = record(signature)) return failure;
     if (audit.render(pcm,0,true) || pcm[2*frames-1]) return "mix mute";
   }
+
+  // Test the output stage on a constant signal, independent of live settings.
+  Master master;
+  constexpr unsigned levels[] = {100, 25, 0, 50, 101};
+  for (unsigned value : levels) {
+    const int target = boundedVolume(value);
+    if (target != int(value == 101 ? 100 : value)) return "volume bound";
+    const int start = master.level;
+    for (auto& sample : pcm) sample = 5000;
+    master.apply(pcm,target,true);
+    for (int i=0; i<frames; ++i) {
+      const int expected = 50 * (start*(frames-1-i) + target*i) / (frames-1);
+      if (pcm[2*i]!=expected || pcm[2*i+1]!=expected) return "volume ramp";
+    }
+    for (auto& sample : pcm) sample = -5000;
+    master.apply(pcm,target,true);
+    for (auto sample : pcm) if (sample != -50*target) return "volume level";
+  }
+  for (auto& sample : pcm) sample = 5000;
+  master.apply(pcm,0,false);
+  for (auto sample : pcm) if (sample) return "volume zero on start";
   return nullptr;
 }
 #endif
