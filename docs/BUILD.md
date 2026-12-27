@@ -56,9 +56,9 @@ Use at most three simultaneous objectives. Keep each cherry's exit clear of gaps
 
 ### Display, sound and saves
 
-[app.cpp](../app.cpp) handles gestures, animation timing, the offline clock and storage. The `sugar-rush` preferences namespace stores progress in `campaign3`, with separate mute, music and mode settings. On first use it can read the previous 30-level star mask, unlocks and best score. Previously cleared puzzles without a rating receive one star. A new calendar starts at the build date. It advances from elapsed powered time, defers rollover during a spin or daily game and can be adjusted under **Rewards → Day**. No network is required.
+[app.cpp](../app.cpp) handles gestures, animation timing, the offline clock and storage. The `sugar-rush` preferences namespace stores progress in `campaign3`, with separate mute, volume, music and mode settings. The `volume` key stores the last audible percentage, defaulting to 100. Slider drags preview the volume immediately and write preferences on release. On first use it can read the previous 30-level star mask, unlocks and best score. Previously cleared puzzles without a rating receive one star. A new calendar starts at the build date. It advances from elapsed powered time, defers rollover during a spin or daily game and can be adjusted under **Rewards → Day**. No network is required.
 
-[screen.cpp](../screen.cpp) draws the game. [board.cpp](../board.cpp) drives the panel. [sound.cpp](../sound.cpp) mixes 39 synthesized effects, ten original region themes from [score.h](../score.h) and three spoken lines from [callouts.h](../callouts.h) at 48 kHz on a separate FreeRTOS task. The speech data is mono PCM at 24 kHz. [tools/callouts.py](../tools/callouts.py) uses FFmpeg to trim and repack a matching source recording. The generated data is included so a firmware build needs no recording or audio tools. The game stays playable if sound startup fails.
+[screen.cpp](../screen.cpp) draws the game. [board.cpp](../board.cpp) drives the panel. [sound.cpp](../sound.cpp) mixes 39 synthesized effects, ten original region themes from [score.h](../score.h) and three spoken lines from [callouts.h](../callouts.h) at 48 kHz on a separate FreeRTOS task. The master gain ramps over one 5 ms block after mixing. A setting of 100% preserves the original levels. The speech data is mono PCM at 24 kHz. [tools/callouts.py](../tools/callouts.py) uses FFmpeg to trim and repack a matching source recording. The generated data is included so a firmware build needs no recording or audio tools. The game stays playable if sound startup fails.
 
 ### Offline tests
 
@@ -99,9 +99,9 @@ The diagnostic firmware announces its identity and test names at 115200 baud. It
 | `objectives` | Layer and color counters, Fin targeting, mixed goals, star thresholds and bonus beams |
 | `boosters` | Tool limits, inventory, shop, payouts, streak rewards, badges, chests, daily prizes and repeat claims |
 | `playthrough` | One bounded, seeded round per level using legal hints. Checks wins and losses against objectives, remaining moves and expired bombs |
-| `controls` | 89 simulated gestures through maps, previews, dragging, boosters, pause, retries and rewards, plus legacy progress migration |
-| `render` | 73 offscreen scenes in PSRAM, including all ten maps, combos, objectives, belt motion, the wheel, shop, calendar and bonus. Each redraw must be repeatable, distinct from the other scenes and leave the buffer guards intact |
-| `audio` | Audio task and channel setup, 39 effects, ten themes, three spoken lines, layered impacts, stereo agreement, signal levels, cascade pitch and mute fade |
+| `controls` | 102 simulated gestures through maps, previews, dragging, boosters, pause, retries, rewards and volume controls, plus legacy progress migration |
+| `render` | 77 offscreen scenes in PSRAM, including the speaker panel, all ten maps, combos, objectives, belt motion, the wheel, shop, calendar and bonus. Each redraw must be repeatable, distinct from the other scenes and leave the buffer guards intact |
+| `audio` | Audio task and channel setup, 39 effects, ten themes, three spoken lines, layered impacts, stereo agreement, signal levels, cascade pitch, mute fade, volume limits and gain ramps |
 
 #### Running the suite
 
@@ -112,7 +112,7 @@ The diagnostic firmware announces its identity and test names at 115200 baud. It
 
 If panel startup fails, the test interface remains available. Health reports the failure and the audio check is skipped because startup never reached the audio driver.
 
-The checks use private game state and leave the player's saved scores, unlocked levels and mute preference alone. Rendering happens offscreen and the audio probe stays silent. Physical touch accuracy, LCD appearance and speaker quality still need hands-on verification.
+The checks use private game state and leave the player's saved scores, unlocked levels and sound settings alone. Rendering happens offscreen and the audio probe stays silent. Physical touch accuracy, LCD appearance and speaker quality still need hands-on verification.
 
 ### Artwork
 

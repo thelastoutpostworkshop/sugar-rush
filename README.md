@@ -94,11 +94,17 @@ Open **Rewards** on the title screen to play for more.
 
 ![A daily spin and prize reveal](docs/wheel.gif)
 
+## Adjust the volume
+
+Tap the **speaker** on the title screen or during a round. Drag the pink knob or tap **−** and **+** to adjust all sound in 5% steps. The game pauses while the panel is open. Tap **Done** to return.
+
+![Volume at 60% with Mute, Music On and Done buttons](docs/volume.png)
+
+**Mute** remembers the last volume so **Unmute** brings it back. Tap **Music On** to turn off the soundtrack and keep the pops and spoken callouts. Your sound settings are saved automatically.
+
 ## Playing offline
 
 The game saves your best stars, unlocked levels, coins, tools, streak, stats and settings. Your earlier campaign progress carries over. Powering off ends the current round. The calendar advances while the board has power. After unplugging it, check **Rewards → Day** and set the date with the arrows.
-
-Tap the **speaker** to mute everything. To keep effects and voice callouts while switching off the music, open **?** on the title screen and tap **Music On**.
 
 Sugar Rush runs offline on the **Guition JC4827W543C** touchscreen with a speaker connected to P7. There are no ads, accounts or real-money purchases.
 
