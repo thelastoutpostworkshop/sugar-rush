@@ -1,22 +1,32 @@
-# Sugar Rush 3.0
+# Sugar Rush 4.0
 
-Can you get all **300 stars**? Match your way through **100 puzzles** in ten worlds. Rescue the cherries on Mint Moon, race the bombs in Toffee Tower and pull off a Prism combo in Sugar Kingdom.
+**200 levels. 20 worlds. 600 stars.** Join Pip the marshmallow bunny on a trip from Berry Hills to Crystal Confectionery. Crack the frosting, rescue the cubs and take on Baron Brulee at the end of each world.
 
-![Sugar Rush title screen with Play Level, Map and Rewards](docs/title.png)
+![Pip on the Sugar Rush title screen with Play Level, Map and Rewards](docs/title.png)
 
 ## Your first game
 
-Tap **Play Level** to check your goals and move limit, then tap **Start**. Drag a candy one space up, down, left or right, or tap two neighbors. Match three of the same color to pop them. A swap that does nothing slides back for free.
+Tap **Play Level**, then **Continue** on the world postcard. Check your goals and tap **Start**. Pip will highlight a move when you meet a new challenge. Swipe the lit pair, or tap elsewhere to try your own move.
+
+A **short swipe** toward a neighbor is enough. Start near the center of the candy and slide just under half a tile up, down, left or right. You can also tap two neighbors. Match three of the same color to pop them. A swap that does nothing slides back for free.
 
 **Level 1** gives you 18 moves to score 750 points. Each candy you clear is worth 10 points. If falling candies make a second match, those candies score double. Keep the cascade going for up to **5×** points. There's no clock. Even the bombs count moves.
 
-The panel on the right tracks your remaining goals. Finish them all for one star. Your spare moves turn into Beams for a final burst of points that can earn you two more stars.
+The panel on the right tracks your remaining goals. Finish them all for one star. Your spare moves turn into Beams for a final burst of points that can earn you two more stars. Tap **Skip** during the bonus to go straight to the result and keep all the points.
+
+## Face the Baron
+
+Every tenth level has a boss. Each wave you clear takes one point off the Baron's health, so cascades are your best weapon. While he's still standing, he adds a blocker every four moves. Finish the other goals and knock his health down to zero to win.
+
+The last ten levels have **two boards and one move budget**. Watch level 200 change boards with 27 moves left. A Beam and Nova team up to break through the frosting.
+
+![A two-stage level 200 replay with the Baron and the hidden cubs](docs/storm.gif)
+
+[Study the second board before the combo](docs/finale.png)
 
 ## Set up a big combo
 
-Swap any two neighboring specials, even if their colors differ. Can you [spot the combo on level 100](docs/kingdom.png) that turns every ordinary red heart into a Nova? Watch the third row in this replay.
-
-![Creating a Nova and swapping it with a Prism on level 100](docs/kingdom.gif)
+Swap any two neighboring specials, even if their colors differ. If the goal shows a pair of specials, combine that exact pair. If it asks you to make a special, form the matching shape.
 
 | Special | How to make it | What it does |
 | --- | --- | --- |
@@ -47,9 +57,9 @@ Match a Beam, Nova or Fin with its own color to fire it. You can also swap a Fin
 
 ## Pick a world
 
-Tap **Map** to replay unlocked puzzles. The pink stop marks your next challenge. Use the arrows to browse worlds. Each one has its own music.
+Tap **Map** to revisit unlocked puzzles. The pink stop marks your next challenge. A gold **!** marks a tough board and a red **!!** marks an especially difficult one. The crown marks a boss. Each world has its own music.
 
-![The winding route through Licorice Lagoon](docs/map.png)
+![Jelly Jungle map with difficulty markers, a crown and a path to level 160](docs/map.png)
 
 | Levels | World | Tip |
 | --- | --- | --- |
@@ -63,8 +73,24 @@ Tap **Map** to replay unlocked puzzles. The pink stop marks your next challenge.
 | 71–80 | Licorice Lagoon | Fences block swaps and matches across their edges. Set up a Beam to reach the other side. |
 | 81–90 | Chocolate Volcano | Clear the last piece of chocolate to stop the generator. |
 | 91–100 | Sugar Kingdom | Collect the requested color to open the gates. On level 100 you'll also need both keys and both bombs. |
+| 101–110 | Honeycomb Hollow | Match the trapped candy. Honey can spread to a neighbor every third move. |
+| 111–120 | Rainbow Reef | Watch the marked candies cycle through colors after each move. |
+| 121–130 | Marshmallow Mountains | A number on frosting shows how many hits it needs. Some stacks start five layers deep. |
+| 131–140 | Soda Springs | Follow the arrows. Candies can fall up, slide sideways or move in opposite directions in neighboring columns. |
+| 141–150 | Mystery Manor | Pop a mystery candy to reveal a special or a breakable shell. |
+| 151–160 | Jelly Jungle | Make a match on the glaze or along its edge. The glaze spreads through that wave. |
+| 161–170 | Peppermint Palace | Follow both portal pairs and clear space at the exits. |
+| 171–180 | Candy Clockworks | Dispensers can add powers, bombs or blockers every third move. Defuse every bomb to shut off the bomb supply. |
+| 181–190 | Frosted Fortress | Break the last layer over each hidden cub to rescue it. |
+| 191–200 | Crystal Confectionery | Save moves and tools for the second board. The Baron waits on the last one. |
+
+![Pip welcomes you to Rainbow Reef](docs/arrival.png)
 
 ## Need a hand?
+
+Before starting, you can add **one optional special**. A Beam costs 5 coins, a Nova costs 10 and a Prism costs 15. Tap it again to deselect it. You only spend coins when you start. Daily challenges always use the same starting board.
+
+![Level 130 preview with Nova selected and the Beam and Nova combo goal](docs/recipe.png)
 
 Tap **?** during play for a suggested swap, or wait for a free hint. If no moves are left on the board, the game deals fresh colors for free.
 
@@ -78,6 +104,8 @@ Each round includes **one free use of each tool**. Tap a tool under the move cou
 
 Tap Hammer or Switch again to cancel. Tap **Pause** to take a break, retry or go home.
 
+When you run out of moves, check the goals that are still open. **25 coins buys five more moves** once per round. An exploding bomb ends the round immediately. Retrying is always free.
+
 ## Keep your streak going
 
 Each campaign win earns **5 coins**, plus **2 for each new star**. Two wins in a row give you a Beam on the next board. At three wins you start with a Nova instead. At five or more, you get a Prism. Losing a campaign round resets your streak.
@@ -90,7 +118,7 @@ Open **Rewards** on the title screen to play for more.
 - **Wheel** gives you one free spin per day for coins or a tool.
 - **Chests** unlock after every five different levels you beat. Each chest holds 20 coins and one of each tool.
 - **Normal** cycles through **Hard** and **Extreme**. You'll get fewer moves and earn 5 or 10 extra coins per win.
-- **Stats** tracks your best score, longest cascade and winning streak. Tap **Badges** to see all eight awards.
+- **Stats** tracks your best score, longest cascade and winning streak. Tap **Badges** to see all eight awards. Every two badges unlock a new outfit for Pip. Tap the outfit button beside Stats or Badges to cycle through Classic, Baker, Pilot, Wizard and Royal.
 
 ![A daily spin and prize reveal](docs/wheel.gif)
 
@@ -100,7 +128,9 @@ Tap the **speaker** on the title screen or during a round. Drag the pink knob or
 
 ![Volume at 60% with Mute, Music On and Done buttons](docs/volume.png)
 
-**Mute** remembers the last volume so **Unmute** brings it back. Tap **Music On** to turn off the soundtrack and keep the pops and spoken callouts. Your sound settings are saved automatically.
+**Mute** remembers the last volume so **Unmute** brings it back. Tap **Music On** to turn off the soundtrack and keep the pops and spoken callouts. Tap **Mixer** to set music, effects and voice independently. Your sound settings are saved automatically.
+
+![Mixer with independent music, effects and voice controls](docs/mixer.png)
 
 ## Playing offline
 
