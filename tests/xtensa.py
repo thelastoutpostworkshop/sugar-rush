@@ -128,6 +128,7 @@ class Xtensa:
                 case 'add': r[d] = (r[a] + r[b]) & MASK
                 case 'addi' | 'addmi': r[d] = (r[a] + b) & MASK
                 case 'sub': r[d] = (r[a] - r[b]) & MASK
+                case 'neg': r[d] = -r[a] & MASK
                 case 'abs': r[d] = abs(signed(r[a]))
                 case 'min': r[d] = min(signed(r[a]), signed(r[b])) & MASK
                 case 'max': r[d] = max(signed(r[a]), signed(r[b])) & MASK
