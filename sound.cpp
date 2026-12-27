@@ -1,5 +1,8 @@
 #include "sound.h"
+#include "callouts.h"
+#include "score.h"
 
+#include <atomic>
 #include <stdint.h>
 #include <math.h>
 #include <driver/i2s_std.h>
@@ -43,6 +46,7 @@ struct Mixer {
   Layer layers[16] = {};  // Two six-layer powers plus a material impact
   uint32_t noise = 0x7da350e9;
   float hiss = 0;
+  int spin = -1, nextTick = 0;
 
   void add(int delayMs, int durationMs, int fromHz, int toHz, int peak, int attackMs = 2) {
     Layer* v = layers;
@@ -232,13 +236,52 @@ struct Mixer {
           add(i*66+14, 147, 498+180*i, 280+282*i, 2140);
         }
         break;
+      case Fx::Wheel:
+        spin = nextTick = 0;
+        break;
+      case Fx::Reward:
+        spin = -1;
+        add(0, 147, 610, 2210, 2970, 8);
+        add(55, 205, 0, 0, 2120, 25);
+        add(72, 221, 1850, 2050, 1740);
+        add(133, 242, 2570, 2880, 1480);
+        break;
+      case Fx::Portal:
+        add(0, 191, 1700, 240, 2050, 25);
+        add(17, 208, 0, 0, 1760, 41);
+        add(91, 177, 420, 2100, 2290, 13);
+        add(104, 146, 660, 2450, 910, 12);
+        break;
+      case Fx::Bomb:
+        add(0, 82, 1750, 920, 2370);
+        add(41, 265, 0, 0, 3550, 4);
+        add(45, 389, 450, 91, 3020, 3);
+        add(66, 258, 201, 111, 1380);
+        break;
+      case Fx::Belt:
+        for (int i=0; i<3; ++i) {
+          add(i*52, 59, 640-110*i, 311, 1540, 1);
+          add(i*52+7, 31, 0, 0, 1690, 1);
+        }
+        break;
     }
     if (hit >= 1 && hit <= 5) impact(Fx(unsigned(Fx::Jelly)+hit-1),84,2);
   }
 
   bool render(int16_t* stereo, bool stop) {
     float mono[frames] = {};
-    bool active = false;
+    if (stop) spin = -1;
+    // Slow the ratchet over the same 2.4 seconds as the prize wheel.
+    // Schedule only the next tooth so a spin never reserves the mixer.
+    if (spin >= 0) {
+      if (spin==nextTick && spin<465) {
+        add(0, 39, 1120-spin, 430, 1880, 1);
+        add(1, 16, 0, 0, 1270, 1);
+        nextTick += 7 + spin*spin/4300;
+      }
+      if (++spin==480) spin = -1;
+    }
+    bool active = spin >= 0;
     for (auto& v : layers) {
       if (!v.length) continue;
       const float rise = 1.f / v.attack;
@@ -272,27 +315,111 @@ struct Mixer {
   }
 };
 
+struct Speech {
+  const int16_t* pcm = nullptr;
+  unsigned length = 0, position = 0, pending = 0;
+
+  template<unsigned N> void begin(const int16_t (&data)[N]) {
+    pcm = data;
+    length = 2*N;
+    position = 0;
+  }
+
+  void request(unsigned line) {
+    // Keep only the latest reward during a long cascade. Never cut a word.
+    if (pcm) { pending = line; return; }
+    switch (Voice(line)) {
+      case Voice::Sweet: begin(Callouts::sweet); break;
+      case Voice::Amazing: begin(Callouts::amazing); break;
+      case Voice::SugarStorm: begin(Callouts::storm); break;
+    }
+  }
+
+  int sample() {
+    if (!pcm) return 0;
+    const unsigned i = position/2;
+    int value = pcm[i];
+    if ((position&1) && position+1<length) value = (value+pcm[i+1])/2;
+    if (++position==length) {
+      pcm = nullptr;
+      if (pending) { request(pending); pending = 0; }
+    }
+    return value;
+  }
+};
+
+struct Playback {
+  Mixer fx;
+  Score::Track track;
+  Speech speech;
+  float fxGain = 1;
+
+  bool render(int16_t* stereo, unsigned region, bool stop) {
+    bool busy = fx.render(stereo,stop);
+    if (!speech.pcm && !track.region && !region && fxGain==1) return busy;
+    float line[frames] = {};
+    track.mix(line,sine,frames,region,speech.pcm!=nullptr);
+    float next = speech.pcm ? .46f : 1.f;
+    if (next>fxGain+.04f) next=fxGain+.04f;
+    if (next<fxGain-.10f) next=fxGain-.10f;
+    const float delta = (next-fxGain)/frames;
+    for (int i=0; i<frames; ++i) {
+      float voice = line[i]+speech.sample();
+      if (stop) voice *= float(frames-1-i)/(frames-1);
+      int sample = int(voice+fxGain*stereo[2*i]);
+      stereo[2*i] = stereo[2*i+1] = sample < -7500 ? -7500 : sample > 7500 ? 7500 : sample;
+      fxGain += delta;
+    }
+    fxGain = next;
+    if (stop) {
+      track = {};
+      speech = {};
+      fxGain = 1;
+      return false;
+    }
+    return busy || track.region || region || speech.pcm || fxGain!=1;
+  }
+};
+
 i2s_chan_handle_t speaker = nullptr;
 TaskHandle_t task = nullptr;
 bool muted = false;
+unsigned region = 0;
+// Independent mailboxes let an announcement and candy hit start together.
+constexpr uint32_t Settings = 1, Effect = 2, Announcement = 4, Silent = 256;
+std::atomic<uint32_t> settings{0}, effect{0}, announcement{0};
+
+void publish() {
+  settings.store(region | (muted ? Silent : 0));
+  if (task) xTaskNotify(task,Settings,eSetBits);
+}
 
 void worker(void*) {
-  Mixer mixer;
+  static Playback player;
   int16_t samples[frames * 2];
   bool busy = false;
+  unsigned musicId = 0;
   for (;;) {
-    // A single-slot mailbox favors prompt feedback over replaying stale taps.
-    uint32_t event;
+    uint32_t flags;
     bool stop = false;
-    if (xTaskNotifyWait(0, UINT32_MAX, &event, busy ? 0 : portMAX_DELAY)) {
-      if (!event) stop = true;
-      else mixer.trigger(Fx(event & 255), int((event >> 8) & 255), event >> 16);
+    if (xTaskNotifyWait(0, UINT32_MAX, &flags, busy ? 0 : portMAX_DELAY)) {
+      const unsigned state = settings.load();
+      stop = state & Silent;
+      musicId = stop ? 0 : state;
+      if (!stop && (flags & Effect)) {
+        const uint32_t event = effect.exchange(0);
+        if (event) player.fx.trigger(Fx(event & 255), int((event >> 8) & 255), event >> 16);
+      }
+      if (!stop && (flags & Announcement)) {
+        const unsigned line = announcement.exchange(0);
+        if (line) player.speech.request(line);
+      }
     }
-    busy = mixer.render(samples, stop);
+    busy = player.render(samples,musicId,stop);
     size_t sent = 0;
     if (i2s_channel_write(speaker, samples, sizeof(samples), &sent, 40) != ESP_OK ||
         sent != sizeof(samples)) {
-      mixer = {};
+      player = {};
       busy = false;
     }
   }
@@ -314,8 +441,10 @@ bool begin() {
                  .dout = GPIO_NUM_41, .din = I2S_GPIO_UNUSED, .invert_flags = {}}
   };
   if (i2s_channel_init_std_mode(speaker, &config) == ESP_OK && i2s_channel_enable(speaker) == ESP_OK) {
-    if (xTaskCreatePinnedToCore(worker, "sugar-sfx", 5120, nullptr, 2, &task, 0) == pdPASS)
+    if (xTaskCreatePinnedToCore(worker, "sugar-audio", 6144, nullptr, 2, &task, 0) == pdPASS) {
+      publish();
       return true;
+    }
     task = nullptr;
     i2s_channel_disable(speaker);
   }
@@ -325,15 +454,30 @@ bool begin() {
 }
 
 void mute(bool value) {
+  if (muted==value) return;
   muted = value;
-  if (muted && task) xTaskNotify(task, 0, eSetValueWithOverwrite);
+  publish();
+}
+
+void music(unsigned id) {
+  if (id > Score::regions) id = 0;
+  if (region == id) return;
+  region = id;
+  publish();
+}
+
+void announce(Voice voice) {
+  if (!task || muted) return;
+  announcement.store(unsigned(voice));
+  xTaskNotify(task,Announcement,eSetBits);
 }
 
 void play(Fx fx, int strength, unsigned hit) {
   if (!task || muted) return;
   const int limit = variations(fx);
   const unsigned depth = strength < 1 ? 1 : strength > limit ? limit : strength;
-  xTaskNotify(task, (hit << 16) | (depth << 8) | unsigned(fx), eSetValueWithOverwrite);
+  effect.store((hit << 16) | (depth << 8) | unsigned(fx));
+  xTaskNotify(task,Effect,eSetBits);
 }
 
 #if SUGAR_RUSH_TESTS
@@ -342,11 +486,19 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
   if (!task || !speaker) return "audio not initialized";
 
   // The game loop owns this scratch space. Never queue audio to the live worker.
-  static Mixer probe;
+  static Playback audit;
+  Mixer& probe = audit.fx;
   static int16_t pcm[frames * 2];
-  constexpr int cueCount = int(Fx::Shuffle) + pairCount;
-  uint32_t signatures[cueCount + 2 * (depths - 1) + 5];
+  constexpr int cueCount = int(Fx::Belt) + pairCount;
+  uint32_t signatures[cueCount + 2 * (depths - 1) + 5 + Score::regions + 3];
   unsigned previews = 0, popCrossings = 0;
+  auto record = [&](uint32_t signature) -> const char* {
+    for (unsigned i = 0; i < previews; ++i)
+      if (signatures[i] == signature) return "duplicate audio";
+    signatures[previews++] = signature;
+    vTaskDelay(1);
+    return nullptr;
+  };
   auto preview = [&](Fx fx, int strength, unsigned hit = 0) -> const char* {
     probe = {};
     probe.trigger(fx, strength, hit);
@@ -354,7 +506,7 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
     unsigned crossings = 0, audible = 0;
     int previous = 0;
     bool busy = true;
-    const int limitMs = fx == Fx::Combo ? 700 : fx == Fx::Forge ? 400 :
+    const int limitMs = fx == Fx::Wheel ? 2500 : fx == Fx::Combo ? 700 : fx == Fx::Forge ? 400 :
                         fx >= Fx::Beam ? 520 : 1000;
     for (int block = 0; busy; ++block) {
       if ((block + 1) * frames >= limitMs * perMs) return "effect timed out";
@@ -378,12 +530,9 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
       if (strength == depths && (!popCrossings || crossings <= popCrossings))
         return "pop pitch did not rise";
     }
-    for (unsigned i = 0; i < previews; ++i)
-      if (signatures[i] == signature) return "duplicate effect";
-    signatures[previews++] = signature;
-    return nullptr;
+    return record(signature);
   };
-  for (int id = 0; id <= int(Fx::Shuffle); ++id) {
+  for (int id = 0; id <= int(Fx::Belt); ++id) {
     const Fx fx = Fx(id);
     for (int strength = 1; strength <= variations(fx); ++strength) {
       if (const char* failure = preview(fx, strength)) return failure;
@@ -405,6 +554,36 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
   if (head <= tail || pcm[2*frames-1]) return "missing mute fade";
   if (probe.render(pcm, false)) return "mute did not stop";
   for (auto sample : pcm) if (sample) return "mute not silent";
+
+  // Check each intro and each complete spoken line without touching I2S,
+  // the live player, any pending requests or the user's volume settings.
+  for (unsigned id=1; id<=Score::regions+3; ++id) {
+    audit = {};
+    const unsigned song = id<=Score::regions ? id : 0;
+    if (!song) audit.speech.request(id-Score::regions);
+    unsigned audible = 0;
+    uint32_t signature = 2166136261u;
+    for (int block=0; block<(song ? 100 : 330); ++block) {
+      bool active = audit.render(pcm,song,false);
+      for (int i=0; i<frames; ++i) {
+        const int value = pcm[2*i];
+        if (value != pcm[2*i+1]) return "mix stereo mismatch";
+        const unsigned level = value<0 ? -value : value;
+        if (level>=7500) return "mix hit limiter";
+        if (level>peak) peak=level;
+        if (level>64) ++audible;
+        signature = (signature ^ uint16_t(value)) * 16777619u;
+      }
+      if (!active) {
+        if (song) return "music stopped";
+        break;
+      }
+      if (block%100==99) vTaskDelay(1);
+    }
+    if (audible<frames || audit.speech.pcm) return "music or speech duration";
+    if (const char* failure = record(signature)) return failure;
+    if (audit.render(pcm,0,true) || pcm[2*frames-1]) return "mix mute";
+  }
   return nullptr;
 }
 #endif
