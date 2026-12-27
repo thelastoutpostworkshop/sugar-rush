@@ -231,7 +231,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 21 */
-    .long 24, 6, 0, 1550, 2150
+    .long 27, 6, 0, 1550, 2150
     .byte 0, 0, 0, 0
     .ascii "..v..v.."
     .ascii "........"
@@ -286,7 +286,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 26 */
-    .long 23, 6, 0, 1450, 2100
+    .long 28, 6, 0, 1450, 2100
     .byte 6, 12, 2, 12
     .ascii "#......#"
     .ascii ".v....v."
@@ -308,7 +308,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 28 */
-    .long 25, 6, 0, 1600, 2200
+    .long 30, 6, 0, 1600, 2200
     .byte 5, 12, 0, 0
     .ascii "..v..v.."
     .ascii ".j....j."
@@ -330,7 +330,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 30 */
-    .long 28, 6, 0, 1900, 2650
+    .long 31, 6, 0, 1900, 2650
     .byte 0, 0, 0, 0
     .ascii "#......#"
     .ascii ".J....J."
@@ -759,7 +759,7 @@ sr_campaign:
     .ascii "...aa..."
 
     /* Level 69 */
-    .long 25, 6, 0, 1750, 2400
+    .long 26, 6, 0, 1750, 2400
     .byte 4, 14, 0, 0
     .ascii ".v....v."
     .ascii "........"
@@ -869,7 +869,7 @@ sr_campaign:
     .ascii "..jjjj.."
 
     /* Level 79 */
-    .long 26, 6, 0, 1800, 2550
+    .long 31, 6, 0, 1800, 2550
     .byte 0, 0, 0, 0
     .ascii "..k..k.."
     .ascii ".j....j."
@@ -990,7 +990,7 @@ sr_campaign:
     .ascii "#......#"
 
     /* Level 90 */
-    .long 28, 6, 0, 1950, 2700
+    .long 32, 6, 0, 1950, 2700
     .byte 4, 16, 0, 0
     .ascii ".j....j."
     .ascii "..g..g.."
@@ -1089,7 +1089,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 99 */
-    .long 29, 6, 0, 2050, 2800
+    .long 32, 6, 0, 2050, 2800
     .byte 5, 17, 0, 0
     .ascii "#......#"
     .ascii ".Jp...J."
@@ -1188,7 +1188,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 108 */
-    .long 26, 6, 0, 1600, 2400
+    .long 31, 6, 0, 1600, 2400
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii ".h....h."
@@ -1661,7 +1661,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 151 */
-    .long 23, 5, 0, 1450, 2150
+    .long 29, 5, 0, 1450, 2150
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "........"
@@ -1672,7 +1672,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 152 */
-    .long 25, 5, 0, 1550, 2300
+    .long 29, 5, 0, 1550, 2300
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "..j..j.."
@@ -1683,7 +1683,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 153 */
-    .long 25, 5, 0, 1550, 2300
+    .long 28, 5, 0, 1550, 2300
     .byte 1, 15, 0, 0
     .ascii "#......#"
     .ascii ".z......"
@@ -1694,7 +1694,7 @@ sr_campaign:
     .ascii "#......#"
 
     /* Level 154 */
-    .long 24, 5, 0, 1500, 2200
+    .long 29, 5, 0, 1500, 2200
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "..r..r.."
@@ -1716,7 +1716,7 @@ sr_campaign:
     .ascii "....z..."
 
     /* Level 156 */
-    .long 27, 5, 0, 1650, 2450
+    .long 32, 5, 0, 1650, 2450
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "..3..3.."
@@ -1727,7 +1727,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 157 */
-    .long 27, 5, 0, 1650, 2450
+    .long 31, 5, 0, 1650, 2450
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "...z...."
@@ -1749,7 +1749,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 159 */
-    .long 29, 5, 0, 1750, 2650
+    .long 35, 5, 0, 1750, 2650
     .byte 4, 20, 0, 0
     .ascii "..z....."
     .ascii "r......r"
@@ -1848,7 +1848,7 @@ sr_campaign:
     .ascii "........"
 
     /* Level 168 */
-    .long 24, 5, 0, 1500, 2200
+    .long 28, 5, 0, 1500, 2200
     .byte 0, 0, 0, 0
     .ascii "........"
     .ascii "...pP..."

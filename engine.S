@@ -3,6 +3,7 @@
  * a2 = Game*, indices increase left to right, then top to bottom.
  */
 #include "levels.h"
+#include "adventure.h"
     .text
     .literal_position
     /* Indexed bytes relative to Game + 512. */
@@ -126,16 +127,52 @@
     addi \result, \result, 1
     .endm
 
+/* Version 4 fields, relative to Game + 1024. */
+    .equ QUEST,   236
+    .equ REMAIN,  240
+    .equ REQUIRED,244
+    .equ PAIRGOAL,248
+    .equ FLOW,    252
+    .equ ROUND,   256
+    .equ HP,      260
+    .equ MAXHP,   264
+    .equ TURNS,   268
+    .equ ATTACK,  272
+    .equ REVEAL,  276
+    .equ FREED,   280
+    .equ REVIVED, 284
+    .equ LOADOUT, 288
+    .equ CYCLE,   292
+    .equ PORTIN,  296
+    .equ PORTOUT, 300
+    /* Relative to +1280 and +1536 respectively. */
+    .equ ARMOR,    48
+    .equ HONEY,   104
+    .equ GLAZE,   160
+    .equ RESCUE,  216
+    .equ FEEDER,   16
+    .equ PORTAL,   72
+    .equ NEXT_STAGE,11
+
     .global sr_start
     routine sr_start
-    /* Clamp to levels 1..100. Clear the entire caller-owned state. */
-    movi a5, 100
-    movi a6, 1
-    max a3, a3, a6
+    mov a10, a2
+    mov a11, a3
+    mov a12, a4
+    movi a13, 0
+    call8 sr_build
+    retw
+
+    routine sr_build
+    /* Clamp to levels 1..200. Clear the entire caller-owned state. */
+    mov a6, a5
+    movi a5, 200
+    movi a9, 1
+    max a3, a3, a9
     min a3, a3, a5
     movi a5, 0
     mov a7, a2
-    movi a8, 315
+    movi a8, 416
 .Lzero:
     s32i a5, a7, 0
     addi a7, a7, 4
@@ -148,10 +185,50 @@
     s32i a3, a2, LEVEL
     movi a5, 7
     s32i a5, a2, TOOLS
+    addmi a7, a2, 1024
+    movi a8, 10
+    remu a9, a3, a8
+    bnez a9, .Lcheck_chapter
+    movi a9, 200
+    bne a3, a9, .Lprepare_boss
+    beqz a6, .Lcheck_chapter
+.Lprepare_boss:
+    s32i a8, a7, HP
+    s32i a8, a7, MAXHP
+.Lcheck_chapter:
+    movi a8, 101
+    blt a3, a8, .Lmain_record
+    sub a9, a3, a8
+    movi a8, 191
+    blt a3, a8, .Lread_quest
+    addi a10, a6, 1
+    s32i a10, a7, ROUND
+    beqz a6, .Lread_quest
+    addi a9, a9, 10
+.Lread_quest:
+    slli a9, a9, 2
+    movi a8, sr_quests
+    add a9, a9, a8
+    l8ui a8, a9, 0
+    s32i a8, a7, QUEST
+    l8ui a8, a9, 1
+    s32i a8, a7, REQUIRED
+    s32i a8, a7, REMAIN
+    l8ui a8, a9, 2
+    s32i a8, a7, PAIRGOAL
+    l8ui a8, a9, 3
+    s32i a8, a7, FLOW
+    beqz a6, .Lmain_record
+    movi a4, 191
+    sub a3, a3, a4
+    movi a4, sr_second
+    j .Lread_level_record
+.Lmain_record:
     addi a3, a3, -1
-    movi a4, 80
-    mull a3, a3, a4
     movi a4, sr_campaign
+.Lread_level_record:
+    movi a5, 80
+    mull a3, a3, a5
     add a3, a3, a4
     l32i a4, a3, 0
     s32i a4, a2, MOVES
@@ -242,6 +319,8 @@
     addi a3, a3, 4
     bltu a3, a4, .Ltotals
     mov a10, a2
+    call8 sr_prepare
+    mov a10, a2
     call8 sr_deal
     phase MIX, 440
     retw
@@ -293,6 +372,7 @@
 .Lcage:
     movi a8, 'a'
     bne a4, a8, .Lchest
+.Lcaged:
     movi a9, CAGE
     l32i a8, a2, CAGE_N
     addi a8, a8, 1
@@ -313,7 +393,7 @@
     retw
 .Lconveyor:
     movi a8, 'b'
-    bne a4, a8, .Lfeature_done
+    bne a4, a8, .Lnew_tile
     s32i a7, a2, TRACK
     /* Clockwise 3x2 loop. The lower edge runs right to left. */
     addi a8, a7, 1
@@ -328,6 +408,123 @@
     s8i a8, a6, BELT+9
     s8i a7, a6, BELT+8
 .Lfeature_done:
+    retw
+
+    /* Decode additional terrain, using a7 as a 1-based index. */
+.Lnew_tile:
+    addmi a10, a3, 768
+    addmi a11, a2, 1024
+    movi a8, 'P'
+    bne a4, a8, .Lpair_exit
+    s32i a7, a11, PORTIN
+    retw
+.Lpair_exit:
+    movi a8, 'Q'
+    bne a4, a8, .Lsticky
+    s32i a7, a11, PORTOUT
+    retw
+.Lsticky:
+    movi a8, 'h'
+    bne a4, a8, .Lrainbow
+    movi a9, 1
+    s8i a9, a10, HONEY
+    j .Lcaged
+.Lrainbow:
+    movi a8, 'r'
+    movi a9, 12
+    beq a4, a8, .Litem
+    movi a8, 'm'
+    movi a9, 13
+    bne a4, a8, .Lcoat
+.Litem:
+    s8i a9, a5, ITEM
+    retw
+.Lcoat:
+    movi a8, 'z'
+    bne a4, a8, .Lcreature
+    movi a9, 1
+    s8i a9, a10, GLAZE
+    retw
+.Lcreature:
+    movi a8, 's'
+    bne a4, a8, .Lmachine_type
+    movi a9, 1
+    s8i a9, a10, RESCUE
+    movi a8, 2
+    j .Ladd_layers
+.Lmachine_type:
+    addmi a11, a10, 256
+    movi a8, 'd'
+    movi a9, 1
+    beq a4, a8, .Lmachine_set
+    movi a8, 'e'
+    movi a9, 2
+    beq a4, a8, .Lmachine_set
+    movi a8, 'w'
+    movi a9, 3
+    bne a4, a8, .Lmulti
+.Lmachine_set:
+    s8i a9, a11, FEEDER
+    retw
+.Lmulti:
+    addi a8, a4, -48
+    blti a8, 3, .Lfeature_done
+    bgei a8, 6, .Lfeature_done
+    s8i a8, a10, ARMOR
+.Ladd_layers:
+    l32i a9, a2, ICE_N
+    add a9, a9, a8
+    s32i a9, a2, ICE_N
+    movi a9, THICK
+    j .Lsolid
+
+    routine sr_prepare
+    addmi a3, a2, 1024
+    l32i a4, a2, INLET
+    l32i a5, a2, OUTLET
+    beqz a4, .Lmore_ports
+    add a4, a4, a2
+    addmi a4, a4, 1536
+    s8i a5, a4, PORTAL-1
+.Lmore_ports:
+    l32i a4, a3, PORTIN
+    l32i a5, a3, PORTOUT
+    beqz a4, .Lquest_start
+    add a4, a4, a2
+    addmi a4, a4, 1536
+    s8i a5, a4, PORTAL-1
+.Lquest_start:
+    l32i a4, a3, QUEST
+    beqi a4, 4, .Lpair_start
+    bnei a4, 5, .Lprepared
+    mov a5, a2
+    addi a6, a5, 56
+    movi a7, 2
+.Lcoat_init:
+    addmi a8, a5, 512
+    l8ui a8, a8, KIND
+    beqi a8, GAP, .Lcoat_next
+    addmi a8, a5, 1280
+    l8ui a9, a8, GLAZE
+    bnez a9, .Lcoat_next
+    s8i a7, a8, GLAZE
+.Lcoat_next:
+    addi a5, a5, 1
+    bltu a5, a6, .Lcoat_init
+    retw
+.Lpair_start:
+    /* The top left is reserved for the two recipe ingredients. */
+    l32i a4, a3, PAIRGOAL
+    movi a5, 10
+    remu a6, a4, a5
+    movi a5, 30
+    movi a7, ROW
+    blt a4, a5, .Lpair_first
+    movi a7, NOVA
+.Lpair_first:
+    s8i a7, a2, POWER
+    s8i a6, a2, POWER+1
+.Lprepared:
     retw
 
     /* Reject triples as we deal. A dead board costs no moves. */
@@ -620,6 +817,16 @@
     mov a10, a2
     mov a11, a4
     call8 sr_weight
+    add a7, a7, a10
+    mov a10, a2
+    mov a11, a3
+    mov a12, a4
+    call8 sr_forecast
+    add a7, a7, a10
+    mov a10, a2
+    mov a11, a4
+    mov a12, a3
+    call8 sr_forecast
     add a7, a7, a10
     bge a5, a7, .Lseek_next
     mov a5, a7
@@ -1213,6 +1420,9 @@
     s32i a3, a2, SPECIAL
     s32i a3, a2, COMBO
     s32i a3, a2, STAGES
+    addmi a4, a2, 1024
+    s32i a3, a4, REVEAL
+    s32i a3, a4, FREED
     mov a4, a2
     addi a5, a2, 56
 .Lunmark:
@@ -1347,10 +1557,18 @@
     mov a6, a7
 .Lcue:
     s32i a6, a2, SPECIAL
+    addmi a5, a2, 1024
+    l32i a5, a5, REVEAL
+    beqz a5, .Lrecounted
+    movi a5, 1
+    max a4, a4, a5
+.Lrecounted:
     s32i a4, a2, CLEARED
     l32i a5, a2, R_POP
     add a5, a5, a4
     s32i a5, a2, R_POP
+    mov a10, a2
+    call8 sr_adventure_wave
     mov a2, a4
     retw
 
@@ -1389,6 +1607,8 @@
     beqz a10, .Lobjective_next
     s8i a7, a5, KIND
     s8i a6, a5, HIT
+    addmi a10, a4, 1280
+    s8i a7, a10, HONEY
     l32i a10, a2, CAGE_N
     addi a10, a10, -1
     s32i a10, a2, CAGE_N
@@ -1417,6 +1637,17 @@
     s8i a6, a5, HIT
     s8i a7, a5, KIND
     beqi a6, CHOC, .Lbreak_choc
+    addmi a10, a4, 1280
+    l8ui a11, a10, ARMOR
+    beqz a11, .Lbase_ice
+    s8i a7, a10, ARMOR
+    beqi a11, 1, .Lobjective_next
+    addi a11, a11, -1
+    s8i a6, a5, KIND
+    beqi a11, 2, .Lthin
+    s8i a11, a10, ARMOR
+    j .Lthin
+.Lbase_ice:
     bnei a6, THICK, .Lthin
     movi a10, FROST
     s8i a10, a5, KIND
@@ -1466,6 +1697,15 @@
     s32i a11, a2, KEY_N
     j .Lcolor_progress
 .Ldisarm:
+    beqi a11, 12, .Lcolor_progress
+    blti a11, 12, .Lbomb_clear
+    mov a10, a2
+    mov a11, a3
+    call8 sr_mystery
+    movi a8, 1
+    movi a9, 56
+    j .Lcolor_progress
+.Lbomb_clear:
     movi a11, 11
     s8i a11, a5, HIT
     l32i a11, a2, BOMB_N
@@ -1542,8 +1782,15 @@
     bnez a5, .Lslide_next
     l32i a5, a2, OUTLET
     addi a6, a3, 1
+    beq a5, a6, .Lprimary_feed
+    addmi a7, a2, 1024
+    l32i a5, a7, PORTOUT
     bne a5, a6, .Ldiagonal
+    l32i a5, a7, PORTIN
+    j .Lfeed_valid
+.Lprimary_feed:
     l32i a5, a2, INLET
+.Lfeed_valid:
     beqz a5, .Lslide_next
     addi a5, a5, -1
     j .Lfeed
@@ -1615,6 +1862,13 @@
        skipped by both cursors, while a fruit travels like a normal candy.
        a5 write index, a6 read index, a7 largest fall, a8 column. */
     routine sr_gravity
+    addmi a3, a2, 1024
+    l32i a3, a3, FLOW
+    beqz a3, .Lnormal_flow
+    mov a10, a2
+    call8 sr_crossflow
+    retw
+.Lnormal_flow:
     mov a10, a2
     call8 sr_slides
     l32i a3, a2, RNG
@@ -1969,6 +2223,7 @@
 .Ltick:
     l8ui a6, a5, ITEM
     blti a6, 2, .Ltick_next
+    bgei a6, 12, .Ltick_next
     beqi a6, 2, .Ltimeout
     addi a6, a6, -1
     s8i a6, a5, ITEM
@@ -1993,6 +2248,8 @@
     beqi a3, FALL, .Llanded
     beqi a3, SHIFT, .Llanded
     beqi a3, MIX, .Lready
+    movi a4, NEXT_STAGE
+    beq a3, a4, .Lready
     movi a4, GROW
     beq a3, a4, .Lready
     beqi a3, BONUS, .Llanded
@@ -2112,6 +2369,22 @@
     call8 sr_rotate
     retw
 .Lcountdown:
+    bgei a3, 3, .Lcheck_ticks
+    mov a10, a2
+    call8 sr_calendar_turn
+    beqz a10, .Lcheck_ticks
+    movi a3, 3
+    s32i a3, a2, PAID
+    movi a3, 0
+    mov a4, a2
+    addi a5, a2, 56
+.Lclear_old_drop:
+    s32i a3, a4, DROP
+    addi a4, a4, 4
+    bltu a4, a5, .Lclear_old_drop
+    phase FALL, 280
+    retw
+.Lcheck_ticks:
     mov a10, a2
     call8 sr_tick
     bnez a10, .Llost
@@ -2128,6 +2401,19 @@
     bnez a6, .Lcontinue
     addi a4, a4, 4
     bltu a4, a5, .Lremaining
+    addmi a4, a2, 1024
+    l32i a5, a4, REMAIN
+    bnez a5, .Lcontinue
+    l32i a5, a4, HP
+    bnez a5, .Lcontinue
+    l32i a5, a4, ROUND
+    bnei a5, 1, .Lgive_bonus
+    mov a10, a2
+    call8 sr_next_board
+    l32i a4, a2, MOVES
+    beqz a4, .Llost
+    retw
+.Lgive_bonus:
     l32i a4, a2, MOVES
     beqz a4, .Lwon
     mov a10, a2
@@ -2173,4 +2459,5 @@
     phase LOST, 0
     retw
 
+#include "adventure_rules.h"
 #include "progress_rules.h"

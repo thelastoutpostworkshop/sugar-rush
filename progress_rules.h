@@ -1,25 +1,25 @@
 /* Persistent Progress layout, shared with engine.h. The caller supplies
    a calendar day and a seed. No system time or NVS access in the rules. */
-    .equ UNLOCK,100
-    .equ BEST,104
-    .equ COINS,108
-    .equ STOCK,112
-    .equ STREAK,124
-    .equ PEAK,128
-    .equ PLAYED,132
-    .equ WINS,136
-    .equ COMBOS,140
-    .equ POPPED,144
-    .equ BEST_CHAIN,148
-    .equ HARD_WINS,152
-    .equ DAILY_WINS,156
-    .equ BADGES,160
-    .equ CHESTS,164
-    .equ DAY,168
-    .equ SPUN,172
-    .equ CLAIMED,176
-    .equ PRIZE,180
-    .equ EARNED,184
+    .equ UNLOCK,200
+    .equ BEST,204
+    .equ COINS,208
+    .equ STOCK,212
+    .equ STREAK,224
+    .equ PEAK,228
+    .equ PLAYED,232
+    .equ WINS,236
+    .equ COMBOS,240
+    .equ POPPED,244
+    .equ BEST_CHAIN,248
+    .equ HARD_WINS,252
+    .equ DAILY_WINS,256
+    .equ BADGES,260
+    .equ CHESTS,264
+    .equ DAY,268
+    .equ SPUN,272
+    .equ CLAIMED,276
+    .equ PRIZE,280
+    .equ EARNED,284
 
     .macro increment base, offset, n
     l32i a8, \base, \offset
@@ -35,7 +35,7 @@
     l32i a5, a3, DAY
     movi a8, 37
     mull a4, a5, a8
-    movi a8, 100
+    movi a8, 200
     remu a4, a4, a8
     addi a4, a4, 1
     movi a8, 1613
@@ -46,7 +46,12 @@
     mov a11, a4
     mov a12, a5
     call8 sr_start
-    bnez a7, .Lopen_end
+    beqz a7, .Lcampaign_start
+    addmi a8, a2, 1024
+    movi a9, 4
+    s32i a9, a8, LOADOUT
+    retw
+.Lcampaign_start:
     movi a8, 2
     min a6, a6, a8
     s32i a6, a2, MODE
@@ -76,6 +81,8 @@
     add a8, a2, a7
     addmi a9, a8, 512
     l8ui a9, a9, KIND
+    bnez a9, .Lskip_gift
+    l8ui a9, a8, POWER
     bnez a9, .Lskip_gift
     addmi a9, a8, 768
     l8ui a9, a9, ITEM
@@ -193,7 +200,8 @@
     movi a4, 5
     mull a3, a3, a4
     mov a4, a2
-    addi a5, a2, 100
+    movi a5, 200
+    add a5, a2, a5
 .Ltally:
     l8ui a6, a4, 0
     beqz a6, .Ltally_next
@@ -285,7 +293,7 @@
     l32i a5, a2, LEVEL
     l32i a7, a3, UNLOCK
     bne a7, a5, .Lmedal
-    movi a8, 100
+    movi a8, 200
     bge a5, a8, .Lmedal
     increment a3, UNLOCK, 1
 .Lmedal:
@@ -312,7 +320,8 @@
     badge HARD_WINS, 1, 16
     badge DAILY_WINS, 1, 64
     mov a6, a3
-    addi a7, a3, 100
+    movi a7, 200
+    add a7, a3, a7
     movi a8, 0
     movi a9, 128
 .Lsum_stars:
@@ -331,4 +340,133 @@
 .Lstore_awards:
     s32i a5, a3, BADGES
     movi a2, 1
+    retw
+
+    /* A starting power can be purchased exactly once, only while the
+       opening deal is pending. Daily challenges reserve slot four. */
+    .global sr_launch
+    routine sr_launch
+    l32i a5, a2, PHASE
+    bnei a5, MIX, .Lno_launch
+    blti a4, 1, .Lno_launch
+    bgei a4, 4, .Lno_launch
+    addmi a5, a2, 1024
+    l32i a6, a5, LOADOUT
+    bnez a6, .Lno_launch
+    l32i a6, a5, TURNS
+    bnez a6, .Lno_launch
+    movi a6, 5
+    mull a6, a6, a4
+    l32i a7, a3, COINS
+    bltu a7, a6, .Lno_launch
+    l32i a8, a2, RNG
+    movi a9, 56
+    remu a8, a8, a9
+    movi a13, 56
+.Llook_for_space:
+    add a10, a2, a8
+    l8ui a11, a10, POWER
+    addmi a12, a10, 512
+    l8ui a12, a12, KIND
+    or a11, a11, a12
+    addmi a12, a10, 768
+    l8ui a12, a12, ITEM
+    or a11, a11, a12
+    beqz a11, .Lload_power
+    addi a8, a8, 1
+    blt a8, a9, .Lload_next
+    movi a8, 0
+.Lload_next:
+    addi a13, a13, -1
+    bnez a13, .Llook_for_space
+.Lno_launch:
+    movi a2, 0
+    retw
+.Lload_power:
+    sub a7, a7, a6
+    s32i a7, a3, COINS
+    s32i a4, a5, LOADOUT
+    slli a6, a4, 1
+    addi a6, a6, -1
+    s8i a6, a10, POWER
+    bnei a6, PRISM, .Lrecheck
+    movi a6, 0
+    s8i a6, a10, 0
+.Lrecheck:
+    mov a10, a2
+    call8 sr_hint
+    movi a2, 1
+    retw
+
+    .global sr_continue
+    routine sr_continue
+    l32i a4, a2, PHASE
+    bnei a4, LOST, .Lno_launch
+    l32i a4, a2, EXPIRED
+    bnez a4, .Lno_launch
+    l32i a4, a2, RECORDED
+    bnez a4, .Lno_launch
+    addmi a4, a2, 1024
+    l32i a5, a4, REVIVED
+    bnez a5, .Lno_launch
+    l32i a5, a3, COINS
+    movi a6, 25
+    bltu a5, a6, .Lno_launch
+    addi a5, a5, -25
+    s32i a5, a3, COINS
+    movi a5, 1
+    s32i a5, a4, REVIVED
+    movi a5, 5
+    s32i a5, a2, MOVES
+    movi a5, 0
+    s32i a5, a2, TURN
+    s32i a5, a2, PAID
+    s32i a5, a2, ACTION
+    mov a10, a2
+    call8 sr_hint
+    beqz a10, .Lrevive_mix
+    phase READY, 0
+    movi a2, 1
+    retw
+.Lrevive_mix:
+    mov a10, a2
+    call8 sr_deal
+    phase MIX, 460
+    movi a2, 1
+    retw
+
+    /* A tap bypasses presentation only. Bonus scoring uses the same
+       steps and stop conditions as the fully animated ending. */
+    .global sr_skip
+    routine sr_skip
+    l32i a3, a2, BONUS_N
+    beqz a3, .Lskip_done
+    movi a3, 128
+.Lskip_phase:
+    l32i a4, a2, DURATION
+    beqz a4, .Lskip_done
+    mov a10, a2
+    call8 sr_step
+    addi a3, a3, -1
+    bnez a3, .Lskip_phase
+.Lskip_done:
+    retw
+
+    /* Each pair of badges unlocks one more costume. */
+    .global sr_outfit
+    routine sr_outfit
+    l32i a4, a2, BADGES
+    movi a5, 0
+.Lcount_badge:
+    extui a6, a4, 0, 1
+    add a5, a5, a6
+    srli a4, a4, 1
+    bnez a4, .Lcount_badge
+    srli a5, a5, 1
+    movi a6, 4
+    min a5, a5, a6
+    movi a2, 0
+    bltu a5, a3, .Lcostume_done
+    mov a2, a3
+.Lcostume_done:
     retw

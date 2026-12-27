@@ -7,7 +7,7 @@ SAVE = BASE + 2048
 
 
 class Progress(ct.LittleEndianStructure):
-    _fields_ = [('stars', ct.c_uint8 * 100)] + [(name, ct.c_uint32) for name in (
+    _fields_ = [('stars', ct.c_uint8 * 200)] + [(name, ct.c_uint32) for name in (
         'unlocked best coins hammer switch shuffle streak peakStreak played won '
         'combos cleared bestChain hardWins dailyWins achievements chests day '
         'lastSpin lastDaily prize earned'
@@ -19,7 +19,7 @@ class ProgressTests(unittest.TestCase):
         self.cpu = Xtensa()
         self.g = Game.from_buffer(self.cpu.mem, BASE)
         self.p = Progress.from_buffer(self.cpu.mem, SAVE)
-        self.assertEqual(ct.sizeof(Progress), 188)
+        self.assertEqual(ct.sizeof(Progress), 288)
         ct.memset(ct.addressof(self.p), 0, ct.sizeof(Progress))
         self.p.unlocked, self.p.day = 1, 1000
         self.call = self.cpu.call
@@ -118,14 +118,51 @@ class ProgressTests(unittest.TestCase):
         self.assertFalse(self.call('sr_tool',BASE,SAVE,SWITCH,0,2))
         self.assertEqual((self.g.boosters,p.switch), (0,1))
 
+    def test_opening_powers_and_costumes(self):
+        p, g = self.p, self.g
+        for choice, power in enumerate((1, 3, 5), 1):
+            self.call('sr_open',BASE,SAVE,1,42,0,0)
+            p.coins = choice * 5 - 1
+            self.assertFalse(self.call('sr_launch',BASE,SAVE,choice))
+            self.assertEqual(g.loadout,0)
+            p.coins += 1
+            self.assertTrue(self.call('sr_launch',BASE,SAVE,choice))
+            self.assertEqual((p.coins,g.loadout),(0,choice))
+            self.assertIn(power,g.power)
+            p.coins = 50
+            self.assertFalse(self.call('sr_launch',BASE,SAVE,choice))
+            self.assertEqual(p.coins,50)
+        self.call('sr_open',BASE,SAVE,1,42,0,1)
+        self.assertFalse(self.call('sr_launch',BASE,SAVE,1))
+        for mask, last in ((0,0),(0x81,1),(0x3f,3),(255,4)):
+            p.achievements = mask
+            self.assertEqual(self.call('sr_outfit',SAVE,last),last)
+            self.assertEqual(self.call('sr_outfit',SAVE,last+1),0)
+
+    def test_extra_moves_once(self):
+        p, g = self.p, self.g
+        self.start()
+        p.coins = 24
+        g.phase, g.moves = LOST, 0
+        self.assertFalse(self.call('sr_continue',BASE,SAVE))
+        p.coins, g.expired = 50, 1
+        self.assertFalse(self.call('sr_continue',BASE,SAVE))
+        g.expired = 0
+        self.assertTrue(self.call('sr_continue',BASE,SAVE))
+        self.assertEqual((p.coins,g.moves,g.phase),(25,5,READY))
+        g.phase, g.moves = LOST, 0
+        self.assertFalse(self.call('sr_continue',BASE,SAVE))
+        self.finish(0)
+        self.assertEqual((p.coins,p.played),(25,1))
+
     def test_last_level_and_all_badges(self):
         p=self.p
-        p.unlocked=100
-        p.stars[:99]=[1]*99
+        p.unlocked=200
+        p.stars[:199]=[1]*199
         p.combos,p.bestChain,p.streak,p.dailyWins=10,5,2,1
         self.start(2)
         self.finish(3)
-        self.assertEqual((p.unlocked,p.stars[99],p.achievements), (100,3,255))
+        self.assertEqual((p.unlocked,p.stars[199],p.achievements), (200,3,255))
 
 
 if __name__ == '__main__':

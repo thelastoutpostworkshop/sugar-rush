@@ -3,12 +3,13 @@
 #include <stdint.h>
 
 // Memory shared with engine.S. Each row is eight bytes. Colors are 1..6, 0 for Prisms or terrain.
-enum class Phase : uint32_t { Ready, Swap, Reject, Clear, Fall, Mix, Won, Lost, Bonus, Grow, Belt };
+enum class Phase : uint32_t { Ready, Swap, Reject, Clear, Fall, Mix, Won, Lost, Bonus, Grow, Belt, Stage };
 
 enum Terrain : uint8_t { Open, Gap, Frost, Thick, Choc, Fruit, Cage, Chest, Gate, Generator };
 enum Objective : uint8_t { JellyGoal, FrostGoal=7, FruitGoal, ChocGoal, CageGoal, KeyGoal, BombGoal };
 enum Booster : uint32_t { Hammer=1, Switch=2, Shuffle=3 };
 
+enum Quest : uint32_t { NoQuest, MakeBeam, MakeNova, MakePrism, MakeCombo, Glaze, Rescue };
 struct Game {
     uint8_t tiles[56], marked[56], drop[56];
     uint32_t rng, score, moves, goal, chain, level;
@@ -36,13 +37,22 @@ struct Game {
     uint8_t source[56]; // previous index+1 for falling or moving tiles, 0 refill
     uint8_t delay[56]; // zero-based firing order for Clear
     uint8_t echo[56]; // 1 pending second Nova blast, 2 second impact
+    // Version 4. Fields below leave offsets of the original engine intact.
+    uint32_t quest, remaining, required, pairGoal; // Quest plus combo code
+    uint32_t gravity, stage, bossHP, bossMax; // 0 down, 1 up, 2 left, 3 right. Stage 0 single, 1 or 2
+    uint32_t turns, attack, revealed, freed; // last three store cell+1, zero if none
+    uint32_t continued, loadout, cycle, reserve, flags;
+    uint8_t armor[56], honey[56], glaze[56], rescue[56], feeder[56], portals[56];
+    // Armor is 3..5 above Thick. Honey marks cages. Glaze 1=painted, 2=unpainted.
+    // Feeder 1 special, 2 bomb, 3 blocker. Portals store the paired exit+1 at each inlet.
+    // item 12 color-changing, 13 mystery. Rescue marks hidden creatures.
 };
 static_assert(offsetof(Game, rng) == 168 && offsetof(Game, phase) == 212 &&
               offsetof(Game, colors) == 228 && offsetof(Game, power) == 232 &&
               offsetof(Game, combo) == 456 && offsetof(Game, kind) == 572 && offsetof(Game, left) == 740 &&
-              offsetof(Game, stars) == 844 && offsetof(Game, item) == 924 && sizeof(Game) == 1260);
+              offsetof(Game, stars) == 844 && offsetof(Game, item) == 924 && offsetof(Game, quest) == 1260 && offsetof(Game, armor)==1328 && sizeof(Game) == 1664);
 
-constexpr unsigned Levels = 100;
+constexpr unsigned Levels = 200;
 
 struct Progress {
     uint8_t stars[Levels]{};
@@ -51,11 +61,15 @@ struct Progress {
     uint32_t hardWins=0, dailyWins=0, achievements=0, chests=0;
     uint32_t day=0, lastSpin=0, lastDaily=0, prize=0, earned=0;
 };
-static_assert(offsetof(Progress, unlocked) == 100 && sizeof(Progress)==188);
+static_assert(offsetof(Progress, unlocked) == 200 && sizeof(Progress)==288);
 
 extern "C" {
     void sr_start(Game* game, unsigned level, uint32_t seed);
     void sr_open(Game* game, Progress* save, unsigned level, unsigned seed, unsigned difficulty, unsigned daily);
+    void sr_skip(Game* game);
+    unsigned sr_outfit(Progress* save, unsigned choice);
+    int sr_launch(Game* game, Progress* save, unsigned choice);
+    int sr_continue(Game* game, Progress* save);
     int sr_record(Game* game, Progress* save, unsigned daily);
     int sr_buy(Progress* save, unsigned tool);
     int sr_spin(Progress* save, unsigned seed);
