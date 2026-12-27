@@ -133,6 +133,10 @@ def landscape(page):
             a.sucker(x,y,r,10,"#fb437e","#a82472")
     for x,y,r in [(-23,304,94),(92,367,114),(226,331,104),(364,372,120),(505,315,103)]:
         foreground(x,y,r,field[0],field[2],rand)
+    route(path_fill)
+
+
+def route(path_fill):
     # Catmull-Rom centerline, cream edges and licorice shadow.
     route = [(80,108),(160,78),(240,108),(320,78),(400,108),
              (416,148),(400,188),(320,218),(240,188),(160,218),(80,188)]

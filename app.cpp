@@ -6,29 +6,49 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_random.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 
 namespace App {
 namespace {
 using Sound::Fx;
 
-// Each medal takes two bits. Older saves recorded only the highest level
-// unlocked, so a level known to have been beaten starts with one star.
-static_assert(Levels <= 32);
-uint64_t medals(const Screen& ui) {
-    uint64_t packed = 0;
-    for (unsigned i=0; i<Levels; ++i) packed |= uint64_t(ui.stars[i]) << (2*i);
-    return packed;
-}
-
+// Read the 30-level release's packed ratings once, then use a dedicated
+// NVS key for the complete v3 progress snapshot. Keep the old key intact.
 void restore(Screen& ui, unsigned unlocked, uint64_t packed) {
-    ui.unlocked = unlocked >= 1 && unlocked <= Levels ? unlocked : 1;
-    for (unsigned i=0; i<Levels; ++i) {
+    ui.unlocked = unlocked >= 1 && unlocked <= 30 ? unlocked : 1;
+    for (unsigned i=0; i<30; ++i) {
         ui.stars[i] = (packed >> (2*i)) & 3;
-        if (ui.stars[i] && i+1 >= ui.unlocked) ui.unlocked = i+1 < Levels ? i+2 : Levels;
+        if (ui.stars[i] && i+1 >= ui.unlocked) ui.unlocked = i+2;
     }
     for (unsigned i=0; i+1<ui.unlocked; ++i)
         if (!ui.stars[i]) ui.stars[i] = 1;
     ui.level = ui.unlocked;
+}
+
+// Offline calendar. The first day of 2000 is 1. Start at the build date
+// on a new device. A powered-off board has no reliable wall clock.
+unsigned monthDays(unsigned y, unsigned m) {
+    static const unsigned days[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    return days[m-1]+unsigned(m==2 && y%4==0);
+}
+unsigned buildDay() {
+    const char* date=__DATE__;
+    const char* months="JanFebMarAprMayJunJulAugSepOctNovDec";
+    unsigned day=atoi(date+4), year=atoi(date+7);
+    for (unsigned y=2000; y<year; ++y) day+=365+(y%4==0);
+    for (unsigned m=1; m<12 && strncmp(date,months+3*(m-1),3); ++m)
+        day+=monthDays(year,m);
+    return day;
+}
+constexpr unsigned LastDay=36525; // 2099-12-31
+void formatDay(Screen& ui) {
+    if (!ui.day || ui.day>LastDay) ui.day=buildDay();
+    unsigned d=ui.day,y=2000,m=1;
+    while (d>365+(y%4==0u ? 1u : 0u)) { d-=365+(y%4==0); ++y; }
+    while (d>monthDays(y,m)) { d-=monthDays(y,m); ++m; }
+    snprintf(ui.date,sizeof ui.date,"%04u-%02u-%02u",y,m,d);
 }
 
 // Each session owns both its board and its in-progress touch gesture.
@@ -37,13 +57,16 @@ struct Session {
     Game game{};
     Screen ui;
     bool saving = false, dirty = true;
-    uint32_t pausedAt = 0, lastDraw = 0;
+    uint32_t pausedAt = 0, lastDraw = 0, dayStart = 0;
+    unsigned region = 0, lastStock = 0;
+    void persist();
+    void updateTimers(uint32_t now);
     bool held = false;
     int origin = -1, previous = -1, x0 = 0, y0 = 0;
 
     void cue(Fx effect, int strength = 1, unsigned hit = 0);
     void toggleAudio();
-    void open(unsigned level, uint32_t now, bool preview = true);
+    void open(unsigned level, uint32_t now, bool preview = true, bool daily = false);
     void play(uint32_t now);
     void beginAction(unsigned id, uint32_t now);
     unsigned impact() const;
@@ -68,11 +91,21 @@ void Session::toggleAudio() {
     cue(Fx::Tap);
 }
 
-void Session::open(unsigned level, uint32_t now, bool preview) {
+void Session::persist() {
+    if (saving) {
+        const Progress& state=ui;
+        if (prefs.putBytes("campaign3",&state,sizeof state)!=sizeof state)
+            Serial.println("Could not save Sugar Rush progress");
+    }
+}
+
+void Session::open(unsigned level, uint32_t now, bool preview, bool daily) {
     // The intro and the deal share a single initialized board.
-    sr_start(&game,level,this == &live ? esp_random() : 0x12345678u);
+    ui.daily=daily;
+    sr_open(&game,&ui,level,this == &live ? esp_random() : 0x12345678u,ui.difficulty,daily);
+    ui.dragX=ui.dragY=0;
     ui.page = Page::Intro;
-    ui.level = game.level;
+    if (!daily) ui.level = game.level;
     ui.selected = -1;
     ui.booster = 0;
     ui.phaseStart = ui.lastInput = now;
@@ -90,7 +123,7 @@ void Session::play(uint32_t now) {
 // priority, with a fruit reaching the exit taking precedence over any hit.
 unsigned Session::impact() const {
     unsigned kind = 0;
-    for (uint8_t h : game.hit) if (h > kind) kind = h;
+    for (uint8_t h : game.hit) if (h <= Fruit && h > kind) kind = h;
     return kind;
 }
 
@@ -98,6 +131,7 @@ void Session::beginAction(unsigned id, uint32_t now) {
     ui.selected = -1;
     ui.booster = 0;
     ui.phaseStart = now;
+    if (id && ui.inventory[id-1]<lastStock) persist();
     if (id == Hammer) cue(Fx::Hammer,1,impact());
     else if (id == Switch) cue(Fx::Switch);
     else if (id == Shuffle) cue(Fx::Shuffle);
@@ -124,6 +158,11 @@ void Session::advance(uint32_t now) {
             };
             static constexpr uint8_t pairs[] = {11,13,14,15,33,34,35,44,45,55};
             const unsigned material = impact();
+            if (this==&live) {
+                if (game.cleared>=30 || game.chain==5) Sound::announce(Sound::Voice::SugarStorm);
+                else if (game.combo || game.chain==4) Sound::announce(Sound::Voice::Amazing);
+                else if (game.chain==3) Sound::announce(Sound::Voice::Sweet);
+            }
             if (game.combo) {
                 for (unsigned i=0; i<sizeof pairs; ++i)
                     if (game.combo==pairs[i]) cue(Fx::Combo,i+1,material);
@@ -132,6 +171,13 @@ void Session::advance(uint32_t now) {
             }
             break;
         }
+        case Phase::Belt:
+            cue(Fx::Belt);
+            break;
+        case Phase::Fall:
+            if (game.portalIn && game.portalOut && game.source[game.portalOut-1]==game.portalIn)
+                cue(Fx::Portal);
+            break;
         case Phase::Bonus:
             cue(Fx::Bonus);
             break;
@@ -144,22 +190,8 @@ void Session::advance(uint32_t now) {
         case Phase::Won:
         case Phase::Lost:
             ui.page = Page::Result;
-            cue(game.phase==Phase::Won ? Fx::Win : Fx::Lose);
-            if (game.score>ui.best) {
-                ui.best = game.score;
-                if (saving) prefs.putUInt("best",ui.best);
-            }
-            if (game.phase==Phase::Won) {
-                uint8_t& best = ui.stars[game.level-1];
-                if (game.stars>best) {
-                    best = game.stars;
-                    if (saving) prefs.putULong64("stars",medals(ui));
-                }
-                if (game.level==ui.unlocked && ui.unlocked<Levels) {
-                    ++ui.unlocked;
-                    if (saving) prefs.putUInt("unlocked",ui.unlocked);
-                }
-            }
+            cue(game.expired ? Fx::Bomb : game.phase==Phase::Won ? Fx::Win : Fx::Lose);
+            if (sr_record(&game,&ui,ui.daily)) persist();
             break;
         default: break;
     }
@@ -177,7 +209,9 @@ void Session::menu(int x, int y, uint32_t now) {
             if (hit(x,y,30,30,52)) {
                 ui.guideTools=false;
                 ui.page=Page::Guide;
-            } else if (hit(x,y,240,246,146,40)) {
+            } else if (hit(x,y,321,246,164,40)) {
+                ui.page=Page::Rewards;
+            } else if (hit(x,y,159,246,146,40)) {
                 ui.mapPage=(ui.level-1)/10;
                 ui.page=Page::Map;
             } else if (ui.level>1 && hit(x,y,117,196,52)) --ui.level;
@@ -185,9 +219,70 @@ void Session::menu(int x, int y, uint32_t now) {
             else return;
             break;
         case Page::Guide:
-            if (hit(x,y,84,216,112)) ui.guideTools=!ui.guideTools;
+            if (hit(x,y,397,216,112)) {
+                ui.music=!ui.music;
+                if (saving) prefs.putBool("music",ui.music);
+            } else if (hit(x,y,84,216,112)) ui.guideTools=!ui.guideTools;
             else if (hit(x,y,240,216,182)) ui.page=Page::Title;
             else return;
+            break;
+        case Page::Rewards:
+            ui.notice=0;
+            if (hit(x,y,62,30,98)) ui.page=Page::Title;
+            else if (hit(x,y,418,30,98)) ui.page=Page::Calendar;
+            else if (hit(x,y,94,106,140,92)) return open(1,now,true,true);
+            else if (hit(x,y,240,106,140,92)) ui.page=Page::Wheel;
+            else if (hit(x,y,386,106,140,92)) ui.page=Page::Shop;
+            else if (hit(x,y,94,207,140,92)) {
+                ui.page=Page::Stats;
+                ui.achievePage=false;
+            } else if (hit(x,y,240,207,140,92)) {
+                ui.difficulty=(ui.difficulty+1)%3;
+                if (saving) prefs.putUInt("mode",ui.difficulty);
+            } else if (hit(x,y,386,207,140,92)) ui.page=Page::Chests;
+            else return;
+            break;
+        case Page::Calendar:
+        case Page::Chests:
+        case Page::Stats:
+        case Page::Shop:
+        case Page::Wheel:
+            if (ui.spinning) return;
+            if (hit(x,y,62,30,98)) {
+                ui.page=Page::Rewards;
+                break;
+            }
+            if (ui.page==Page::Calendar) {
+                if (hit(x,y,91,121,60) && ui.day>1) --ui.day;
+                else if (hit(x,y,389,121,60) && ui.day<LastDay) ++ui.day;
+                else return;
+                formatDay(ui);
+                dayStart=now;
+                persist();
+            } else if (ui.page==Page::Stats && hit(x,y,240,223,186)) {
+                ui.achievePage=!ui.achievePage;
+            } else if (ui.page==Page::Shop) {
+                for (unsigned id=1; id<=3; ++id) if (hit(x,y,94+146*(id-1),210,134)) {
+                    const bool ok=sr_buy(&ui,id);
+                    if (ok) persist();
+                    ui.notice=ok ? 1 : 2;
+                    ui.noticeStart=now;
+                    return cue(ok ? Fx::Reward : Fx::Reject);
+                }
+                return;
+            } else if (ui.page==Page::Wheel && hit(x,y,354,182,170)) {
+                if (!sr_spin(&ui,this==&live ? esp_random() : 0)) return cue(Fx::Reject);
+                ui.spinning=true;
+                ui.spinStart=now;
+                persist();
+                return cue(Fx::Wheel);
+            } else if (ui.page==Page::Chests && hit(x,y,240,217,178)) {
+                if (!sr_chest(&ui)) return cue(Fx::Reject);
+                ui.notice=3;
+                ui.noticeStart=now;
+                persist();
+                return cue(Fx::Reward);
+            } else return;
             break;
         case Page::Map:
             if (hit(x,y,52,29,84)) ui.page=Page::Title;
@@ -205,6 +300,11 @@ void Session::menu(int x, int y, uint32_t now) {
         case Page::Intro:
             if (hit(x,y,240,216,178)) return play(now);
             if (!hit(x,y,84,216,112)) return;
+            if (ui.daily) {
+                ui.daily=false;
+                ui.page=Page::Rewards;
+                break;
+            }
             ui.mapPage=(ui.level-1)/10;
             ui.page=Page::Map;
             break;
@@ -212,17 +312,22 @@ void Session::menu(int x, int y, uint32_t now) {
             if (hit(x,y,240,177,230)) {
                 ui.phaseStart += now-pausedAt;
                 ui.page=Page::Play;
-            } else if (hit(x,y,161,227,146)) return open(game.level,now,false);
-            else if (hit(x,y,319,227,146)) ui.page=Page::Title;
+            } else if (hit(x,y,161,227,146)) return open(game.level,now,false,ui.daily);
+            else if (hit(x,y,319,227,146)) {
+                ui.daily=false;
+                ui.page=Page::Title;
+            }
             else return;
             break;
         case Page::Result:
             if (hit(x,y,240,177,230)) {
+                if (ui.daily) return open(1,now,false,true);
                 const bool next = game.phase==Phase::Won && game.level<Levels;
                 return open(game.level+unsigned(next),now,next);
             }
             if (!hit(x,y,240,227,160)) return;
             ui.level=ui.unlocked;
+            ui.daily=false;
             ui.page=Page::Title;
             break;
         case Page::Play:
@@ -230,9 +335,10 @@ void Session::menu(int x, int y, uint32_t now) {
             if (game.phase==Phase::Ready) {
                 for (unsigned id=Hammer; id<=Shuffle; ++id) {
                     if (!hit(x,y,339+53*(id-1),184,46,44)) continue;
-                    if (!(game.boosters & (1u<<(id-1)))) return cue(Fx::Reject);
+                    lastStock=ui.inventory[id-1];
+                    if (!(game.boosters & (1u<<(id-1))) && !lastStock) return cue(Fx::Reject);
                     if (id==Shuffle) {
-                        if (sr_boost(&game,id,0,0)) return beginAction(id,now);
+                        if (sr_tool(&game,&ui,id,0,0)) return beginAction(id,now);
                         return cue(Fx::Reject);
                     }
                     ui.selected=-1;
@@ -270,6 +376,10 @@ void Session::input(bool down, int x, int y, uint32_t now) {
         const int index=cell(x,y);
         if (ui.page!=Page::Play || index<0) return menu(x,y,now);
         if (game.phase!=Phase::Ready) return;
+        if (ui.booster!=Hammer && game.kind[index]) {
+            ui.selected=-1;
+            return;
+        }
         origin=index;
         previous=ui.selected;
         ui.selected=index;
@@ -280,7 +390,17 @@ void Session::input(bool down, int x, int y, uint32_t now) {
 
     const int dx=x-x0, dy=y-y0;
     const bool swipe=abs(dx)>=15 || abs(dy)>=15;
-    if (down && (!swipe || ui.booster==Hammer)) return;
+    if (down && ui.booster==Hammer) return;
+    if (down && abs(dx)<26 && abs(dy)<26) {
+        const int u=abs(dx)>abs(dy) ? dx : 0, v=u ? 0 : dy;
+        if (u!=ui.dragX || v!=ui.dragY) {
+            ui.dragX=u;
+            ui.dragY=v;
+            dirty=true;
+        }
+        return;
+    }
+    ui.dragX=ui.dragY=0;
     int from=previous, to=origin;
     if (swipe) {
         from=origin;
@@ -288,11 +408,11 @@ void Session::input(bool down, int x, int y, uint32_t now) {
     }
     if (ui.booster==Hammer) {
         // Only strike a tile if the finger releases on the original target.
-        if (cell(x,y)==origin && sr_boost(&game,Hammer,origin,origin)) beginAction(Hammer,now);
+        if (cell(x,y)==origin && sr_tool(&game,&ui,Hammer,origin,origin)) beginAction(Hammer,now);
         else cue(Fx::Reject);
         ui.selected=-1;
     } else if (from>=0 && to>=0 && to<56 &&
-               (ui.booster==Switch ? sr_boost(&game,Switch,from,to) : sr_swap(&game,from,to))) {
+               (ui.booster==Switch ? sr_tool(&game,&ui,Switch,from,to) : sr_swap(&game,from,to))) {
         beginAction(ui.booster,now);
     } else {
         ui.selected=!swipe && previous==origin ? -1 : origin;
@@ -306,21 +426,63 @@ void Session::input(bool down, int x, int y, uint32_t now) {
 void Session::begin() {
     saving=prefs.begin("sugar-rush",false);
     if (saving) {
-        restore(ui,prefs.getUInt("unlocked",1),prefs.getULong64("stars",0));
-        ui.best=prefs.getUInt("best",0);
+        Progress state{};
+        if (prefs.getBytesLength("campaign3")==sizeof state &&
+            prefs.getBytes("campaign3",&state,sizeof state)==sizeof state &&
+            state.unlocked && state.unlocked<=Levels) {
+            static_cast<Progress&>(ui)=state;
+            ui.level=ui.unlocked;
+        } else {
+            restore(ui,prefs.getUInt("unlocked",1),prefs.getULong64("stars",0));
+            ui.best=prefs.getUInt("best",0);
+        }
         ui.muted=prefs.getBool("muted",false);
+        ui.music=prefs.getBool("music",true);
+        ui.difficulty=prefs.getUInt("mode",0)%3;
     }
+    formatDay(ui);
+    // Align the first rollover to the local compile time, without network setup.
+    const char* stamp=__TIME__;
+    dayStart=millis()-1000u*(3600*atoi(stamp)+60*atoi(stamp+3)+atoi(stamp+6));
     ui.audio=Sound::begin();
     Sound::mute(ui.muted);
     if (!ui.audio) Serial.println("Audio unavailable");
     if (!saving) Serial.println("Progress will only be kept in RAM");
 }
 
+void Session::updateTimers(uint32_t now) {
+    if (ui.spinning && now-ui.spinStart>=2400) {
+        ui.spinning=false;
+        dirty=true;
+        cue(Fx::Reward);
+    }
+    if (!ui.daily && !ui.spinning && now-dayStart>=86400000u) {
+        dayStart+=86400000u;
+        if (ui.day<LastDay) ++ui.day;
+        formatDay(ui);
+        persist();
+        dirty=true;
+    }
+    if (ui.notice && now-ui.noticeStart>=2100) {
+        ui.notice=0;
+        dirty=true;
+    }
+}
+
 void Session::tick() {
     int x,y;
     bool down=Board::touch(x,y);
     uint32_t now=millis();
+    updateTimers(now);
     input(down,x,y,now);
+    const bool playing=ui.page==Page::Intro || ui.page==Page::Play || ui.page==Page::Result;
+    unsigned requested=ui.music && !ui.muted && ui.page!=Page::Pause ?
+        1+((playing ? game.level : ui.level)-1)/10 : 0;
+    if (ui.page==Page::Map && requested) requested=1+ui.mapPage;
+    if (requested!=region) {
+        region=requested;
+        Sound::music(region);
+    }
     if (ui.page==Page::Play && game.duration && now-ui.phaseStart>=game.duration)
         advance(now);
 
@@ -332,6 +494,8 @@ void Session::tick() {
         else if (game.moves<5) interval=60;
     } else if (ui.page==Page::Title) interval=65;
     else if (ui.page==Page::Map || ui.page==Page::Intro) interval=60;
+    else if (ui.page==Page::Wheel) interval=ui.spinning ? 30 : 85;
+    else if (ui.page==Page::Rewards || ui.page==Page::Chests) interval=85;
     else if (ui.page==Page::Result && game.phase==Phase::Won) interval=40;
 
     if (dirty || (interval && now-lastDraw>=interval)) {
@@ -373,28 +537,29 @@ const char* checkControls(unsigned& gestures) {
     restore(saved,12,0);
     if (saved.level!=12 || saved.stars[0]!=1 || saved.stars[10]!=1 || saved.stars[11])
         return "legacy unlock";
-    saved.stars[0]=2;
-    saved.stars[Levels-1]=3;
-    restore(saved,1,medals(saved));
-    if (saved.level!=Levels || saved.stars[0]!=2 || saved.stars[Levels-1]!=3)
-        return "star storage";
+    restore(saved,30,2ULL | (3ULL<<58));
+    if (saved.level!=31 || saved.stars[0]!=2 || saved.stars[29]!=3 || saved.stars[30])
+        return "star migration";
+    ui.day=10000;
+    formatDay(ui);
 
     tap(30,30);
     if (ui.page!=Page::Guide) return "guide did not open";
+    tap(397,216);
+    if (ui.music) return "music toggle";
     tap(84,216);
     if (!ui.guideTools) return "tools guide";
     tap(240,216);
     if (ui.page!=Page::Title) return "guide did not close";
     tap(450,30);
     if (!ui.muted) return "mute toggle";
-    tap(240,246);
+    tap(159,246);
     if (ui.page!=Page::Map || ui.mapPage) return "map did not open";
     tap(mapX(1),mapY(1));
     if (ui.page!=Page::Map || ui.level!=1) return "locked map node";
     tap(452,144);
     tap(452,144);
-    tap(452,144);
-    if (ui.mapPage!=2) return "last map page";
+    if (ui.mapPage!=2) return "third map page";
     tap(28,144);
     if (ui.mapPage!=1) return "middle map page";
     tap(28,144);
@@ -471,7 +636,7 @@ const char* checkControls(unsigned& gestures) {
     int x = 28+36*(a%8), y = 28+36*(a/8);
     sim.input(true,x,y,now);
     sim.input(true,x+4,y-3,now+=16);
-    if (g.phase!=Phase::Ready || ui.selected!=a) return "swipe threshold";
+    if (g.phase!=Phase::Ready || ui.selected!=a || ui.dragX!=4) return "drag preview";
     x = 28+36*(b%8);
     y = 28+36*(b/8);
     sim.input(true,x,y,now+=16);
@@ -499,7 +664,7 @@ const char* checkControls(unsigned& gestures) {
     if (ui.level!=2) return "unlocked level";
 
     // Replay with a low star rating. The higher mark must survive.
-    tap(240,246);
+    tap(159,246);
     tap(mapX(0),mapY(0));
     tap(240,216);
     if (!settle() || g.level!=1 || g.phase!=Phase::Ready) return "map replay";
@@ -514,13 +679,49 @@ const char* checkControls(unsigned& gestures) {
     tap(240,227);
     if (ui.page!=Page::Title || ui.level!=2) return "result home";
     ui.unlocked=Levels;
-    tap(240,246);
-    tap(452,144);
-    tap(452,144);
+    tap(159,246);
+    for (int i=0; i<10; ++i) tap(452,144);
+    if (ui.mapPage!=9) return "last map page";
     tap(mapX(9),mapY(9));
     if (ui.page!=Page::Intro || g.level!=Levels || g.goal) return "final level preview";
     tap(84,216);
-    if (ui.page!=Page::Map || ui.mapPage!=2) return "map page lost";
+    if (ui.page!=Page::Map || ui.mapPage!=9) return "map page lost";
+
+    tap(52,29);
+    tap(321,246);
+    if (ui.page!=Page::Rewards) return "rewards hub";
+    tap(418,30);
+    tap(389,121);
+    if (ui.page!=Page::Calendar || ui.day!=10001) return "calendar";
+    tap(91,121);
+    tap(62,30);
+    tap(240,106);
+    tap(354,182);
+    const unsigned balance=ui.coins;
+    if (!ui.spinning || ui.lastSpin!=ui.day || ui.prize!=1) return "wheel spin";
+    sim.dayStart=now;
+    sim.updateTimers(now+=2500);
+    tap(354,182);
+    if (ui.spinning || ui.coins!=balance) return "duplicate spin";
+    tap(62,30);
+    tap(386,106);
+    tap(94,210);
+    if (ui.inventory[0]!=1 || ui.coins+15!=balance) return "hammer purchase";
+    tap(62,30);
+    tap(240,207);
+    if (ui.difficulty!=1) return "hard mode switch";
+    tap(94,207);
+    tap(240,223);
+    if (!ui.achievePage) return "achievements";
+    tap(62,30);
+    tap(94,106);
+    if (!ui.daily || ui.page!=Page::Intro || g.difficulty) return "daily challenge";
+    tap(84,216);
+    if (ui.daily || ui.page!=Page::Rewards) return "daily back";
+    for (int i=0; i<5; ++i) ui.stars[i]=1;
+    tap(386,207);
+    tap(240,217);
+    if (ui.chests!=1 || ui.inventory[0]!=2) return "chest reward";
     return nullptr;
 }
 #endif
