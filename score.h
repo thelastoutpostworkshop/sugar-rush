@@ -60,7 +60,47 @@ constexpr Theme themes[] = {
   // Sugar Kingdom: rounded fanfare and a relaxed answering phrase.
   {56,5,5,Major, 0x31,0x8a,0xaa, .18f,.16f, "15364251",
     "5..382.." ".75..92." "33..5.7." ".6..3..."
-    "4..168.." ".42..64." "5.79..5." "8..31..."}
+    "4..168.." ".42..64." "5.79..5." "8..31..."},
+  // Honeycomb Hollow: a lilting reed figure and low humming thirds.
+  {59,8,2,Mixolydian, 0x49,0x92,0x24, .08f,.27f, "14564171",
+    "3.23..5." ".46..4.1" "..57.52." "3..6.3.."
+    "6.56..8." ".35..2.3" "4..7.42." "3..1.5.."},
+  // Rainbow Reef: ripples on the offbeat, answered by drifting chimes.
+  {64,5,7,Dorian, 0x25,0xc2,0x4a, .26f,.06f, "14627451",
+    ".5..81.." "4.6..5.9" "..8.36.." "2..4.2.."
+    ".7..42.." "6.8..6.4" "..5.79.." "8..3.1.."},
+  // Marshmallow Mountains: long, misty gaps between calls across the valley.
+  {81,1,4,Lydian, 0x41,0x18,0x80, .09f,.04f, "62153241",
+    "6..38..." ".4...9.." "5..2.1.." "...75..."
+    "3..58..." ".9...6.." "4..6.4.." "35..1..."},
+  // Soda Springs: short runs of bubbles burst just ahead of the beat.
+  {46,3,10,Major, 0x95,0x28,0x5a, .31f,.07f, "15246151",
+    "1..535.8" ".7.25..2" "4.2..469" "..6.48.."
+    "3..616.8" ".5.31..3" "7.5..257" "..8.35.."},
+  // Mystery Manor: unhurried minor phrases circle a creaking bass.
+  {73,10,1,Minor, 0x91,0x24,0x82, .11f,.19f, "15164721",
+    "..15.3.." "2..7...5" ".3..21.." "6...1.3."
+    "..46.8.." "7..2...4" ".6..42.." "1...5.3."},
+  // Jelly Jungle: interlocking clipped replies on a swinging bass line.
+  {52,8,3,Dorian, 0x69,0x94,0xb6, .34f,.15f, "41754261",
+    "4..16.4." "..35.1.3" "7.2..4.7" ".5..2.5."
+    "6..48.6." "..42.6.2" "3.6..8.3" ".1..53.."},
+  // Peppermint Palace: bright, clipped calls followed by a high flourish.
+  {55,2,7,Major, 0x51,0x2a,0x54, .19f,.23f, "14531625",
+    "83..5.3." "6.48...1" "2..57.2." "35..7..."
+    "85..3.1." "3.68...3" "4..62.4." "57..9..."},
+  // Candy Clockworks: alternating tooth clicks and offset winding figures.
+  {45,0,5,Mixolydian, 0x55,0x6a,0xdd, .15f,.32f, "12746251",
+    "5.1..31." ".46.24.." "4.7..27." ".68.46.."
+    "8.6..36." ".42.62.." "2.5..75." ".31.53.."},
+  // Frosted Fortress: a steady march with an icy high response.
+  {61,0,0,Minor, 0x59,0x84,0x66, .28f,.10f, "16574151",
+    "1.5..13." "6..3.61." "5.2..57." "4.2.7..."
+    "8.6..48." "5..3.15." "2.7..52." "3.5.1..."},
+  // Crystal Confectionery: glassy arcing phrases above a spacious pulse.
+  {68,4,9,Lydian, 0x29,0x54,0x82, .12f,.03f, "31264521",
+    "7..35.8." ".5.1...3" "4..69.4." ".8..36.."
+    "6..48.5." ".7.2...5" "9..64.2." ".3..81.."}
 };
 constexpr unsigned regions = sizeof(themes)/sizeof(themes[0]);
 
@@ -124,7 +164,8 @@ struct Track {
     const char written = t.tune[tick&63];
     if (written!='.') {
       const int d = written-'1';
-      lead[pos&1].start(t,d,1,2*unit,region==3 || region==8 ? 6 : 2,
+      const bool soft = region==3 || region==8 || region==13 || region==15 || region==20;
+      lead[pos&1].start(t,d,1,2*unit,soft ? 6 : 2,
                         pos ? 490 : 575,t.second,t.third);
     }
     // In the second verse the echo changes inversion and comes forward.

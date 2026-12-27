@@ -5,16 +5,19 @@ enum class Fx {
   Tap, Swap, Reject, Pop, Special, Drop, Mix, Win, Lose,
   Forge, Beam, Nova, Fin, Prism, Combo,
   Jelly, Frost, Thick, Choc, Fruit, Bonus, Grow, Hammer, Switch, Shuffle,
-  Wheel, Reward, Portal, Bomb, Belt
+  Wheel, Reward, Portal, Bomb, Belt,
+  Boss, Mystery, Stage, Revive, Shield, Time, Powerup, Rescue
 };
-enum class Voice { Sweet = 1, Amazing, SugarStorm };
+enum class Voice { Sweet = 1, Amazing, SugarStorm, Encourage, Victory };
 
 // Call from the game loop. A failed begin leaves the game playable in silence.
 bool begin();
 void mute(bool muted);
 // Master level for music, voice and effects. Defaults to 100%. Mute is separate.
 void volume(unsigned percent);
-// Region 1..10 selects its loop. Zero fades out music independently.
+// Independent levels before the master. Each defaults to 100%.
+void channels(unsigned music, unsigned effects, unsigned voice);
+// Region 1..20 selects its loop. Zero fades out music independently.
 void music(unsigned region);
 void announce(Voice voice);
 // Pop and Special use cascade depth. Combo uses the 1-based pair ordinal.
