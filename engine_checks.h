@@ -19,6 +19,13 @@ struct Guarded {
     bool intact() const { return lo == 0x52ea91fc && hi == 0xb83adc65; }
 };
 
+// Checks run sequentially. Keep one comparison copy off the loop stack.
+inline const Game& remember(const Game& g) {
+    static Game copy;
+    copy = g;
+    return copy;
+}
+
 inline Mask cells(std::initializer_list<unsigned> indices) {
     Mask mask = 0;
     for (unsigned i : indices) mask |= tile(i);
@@ -27,42 +34,49 @@ inline Mask cells(std::initializer_list<unsigned> indices) {
 
 inline bool validTiles(const Game& g) {
     for (int i = 0; i < 56; ++i) {
-        if (g.kind[i] > Fruit || g.power[i] > Prism || g.tiles[i] > g.colors) return false;
-        if (g.kind[i] != Open) {
-            if (g.tiles[i] || g.power[i]) return false;
+        if (g.kind[i] > Generator || g.power[i] > Prism || g.tiles[i] > g.colors ||
+            g.item[i] > 11 || g.fence[i] > 3) return false;
+        if (g.kind[i] == Cage) {
+            if (!g.tiles[i] || g.item[i] || g.power[i]) return false;
+        } else if (g.kind[i] != Open) {
+            if (g.tiles[i] || g.power[i] || g.item[i]) return false;
         } else if ((g.tiles[i] == 0) != (g.power[i] == Prism)) {
             // Destroyed blockers leave an empty space until gravity runs.
             if (g.phase != Phase::Clear || g.tiles[i] || g.power[i] ||
-                (g.hit[i] != Frost && g.hit[i] != Choc && g.hit[i] != Fruit)) return false;
+                (g.hit[i] != Frost && g.hit[i] != Choc && g.hit[i] != Fruit &&
+                 g.hit[i] != Chest && g.hit[i] != Gate)) return false;
         }
     }
     return true;
 }
 
 // Independent of assembly hint search. Prisms have no matching color.
-inline bool matched(const uint8_t* t) {
+inline bool matched(const uint8_t* t, const uint8_t* fence) {
     for (int i = 0; i < 56; ++i) {
         if (!t[i]) continue;
-        if (i % 8 < 6 && t[i] == t[i+1] && t[i] == t[i+2]) return true;
-        if (i < 40 && t[i] == t[i+8] && t[i] == t[i+16]) return true;
+        if (i % 8 < 6 && t[i] == t[i+1] && t[i] == t[i+2] &&
+            !((fence[i] | fence[i+1]) & 1)) return true;
+        if (i < 40 && t[i] == t[i+8] && t[i] == t[i+16] &&
+            !((fence[i] | fence[i+8]) & 2)) return true;
         if (i < 48 && i % 8 < 7 && t[i] == t[i+1] &&
-            t[i] == t[i+8] && t[i] == t[i+9]) return true;
+            t[i] == t[i+8] && t[i] == t[i+9] && !fence[i] &&
+            !(fence[i+8] & 1) && !(fence[i+1] & 2)) return true;
     }
     return false;
 }
 
 inline bool playable(const Game& g) {
     unsigned a = g.hintA, b = g.hintB;
-    if (a >= 56 || b >= 56 || !validTiles(g) || matched(g.tiles)) return false;
+    if (a >= 56 || b >= 56 || !validTiles(g) || matched(g.tiles,g.fence)) return false;
     unsigned distance = a > b ? a-b : b-a;
     if (distance != 8 && !(distance == 1 && a/8 == b/8)) return false;
-    if (g.kind[a] || g.kind[b]) return false;
+    if (g.kind[a] || g.kind[b] || (g.fence[a < b ? a : b] & (distance == 1 ? 1 : 2))) return false;
     if (g.power[a] >= Fin || g.power[b] >= Fin || (g.power[a] && g.power[b])) return true;
     uint8_t trial[56];
     memcpy(trial, g.tiles, sizeof trial);
     trial[a] = g.tiles[b];
     trial[b] = g.tiles[a];
-    return matched(trial);
+    return matched(trial,g.fence);
 }
 
 // A dead board. The sixth color is reserved for isolated test patterns.
@@ -120,14 +134,19 @@ inline bool complete(const Game& g) {
 // Recount the board independently of the engine's objective tracker.
 inline bool counts(const Game& g) {
     unsigned jelly = 0, frost = 0, fruit = 0, chocolate = 0;
+    unsigned cages = 0, keys = 0, bombs = 0;
     for (int i = 0; i < 56; ++i) {
         jelly += g.jelly[i];
         frost += g.kind[i] == Thick ? 2 : g.kind[i] == Frost;
         fruit += g.kind[i] == Fruit;
         chocolate += g.kind[i] == Choc;
+        cages += g.kind[i] == Cage;
+        keys += g.item[i] == 1;
+        bombs += g.item[i] > 1;
     }
     return g.left[JellyGoal] == jelly && g.left[FrostGoal] == frost &&
-           g.left[FruitGoal] == fruit && g.left[ChocGoal] == chocolate;
+           g.left[FruitGoal] == fruit && g.left[ChocGoal] == chocolate &&
+           g.left[CageGoal] == cages && g.left[KeyGoal] == keys && g.left[BombGoal] == bombs;
 }
 
 inline const char* deals() {
@@ -144,13 +163,23 @@ inline const char* deals() {
         if ((level <= 3) != bool(g.goal) || complete(g) || !counts(g) ||
             memcmp(g.left, g.total, sizeof g.left)) return "campaign goals";
         if (g.phase != Phase::Mix || !g.duration || !g.rng || g.score || g.combo ||
-            g.stars || g.bonus || g.action) return "initial state";
+            g.stars || g.bonus || g.action || g.expired || g.paid || g.roundCleared ||
+            g.roundCombos || g.roundChain || g.recorded) return "initial state";
+        if ((level >= 31 && level <= 40 && !g.left[CageGoal] && !g.left[KeyGoal]) ||
+            (level >= 41 && level <= 50 && (!g.portalIn || !g.portalOut)) ||
+            (level >= 51 && level <= 60 && !g.beltStart) ||
+            (level >= 61 && level <= 70 && !g.left[BombGoal]) ||
+            (level >= 71 && level <= 80 && !memchr(g.fence,1,56) && !memchr(g.fence,2,56)) ||
+            (level >= 81 && level <= 90 && !memchr(g.kind,Generator,56)) ||
+            (level >= 91 && (!g.gateColor || !memchr(g.kind,Gate,56))))
+            return "chapter feature missing";
         for (int i = 0; i < 56; ++i)
             if (g.marked[i] || (g.kind[i] == Open && g.drop[i] != 7) ||
                 g.power[i] || g.born[i] || g.fired[i] || g.target[i] || g.hit[i] ||
-                g.jelly[i] > 2 || (g.kind[i] && g.jelly[i])) return "dirty deal";
-        Game repeat{};
-        sr_start(&repeat, n, seed);
+                g.jelly[i] > 2 || (g.kind[i] && g.jelly[i]) ||
+                (g.item[i] > 1 && g.item[i] != 11) || g.echo[i]) return "dirty deal";
+        const Game& repeat = remember(g);
+        sr_start(&g, n, seed);
         if (memcmp(&repeat, &g, sizeof g)) return "unstable seed";
         sr_step(&g);
         if (g.phase != Phase::Ready || g.duration || !playable(g)) return "unplayable deal";
@@ -176,7 +205,7 @@ inline const char* swaps() {
     if (sr_swap(&g, 0, 1)) return "input during mix";
     fixture(g);
     g.power[0] = Row;
-    const Game before = g;
+    const Game& before = remember(g);
     const unsigned invalid[][2] = {{UINT32_MAX,0}, {55,56}, {7,8}, {8,7}, {9,9}, {10,12}, {0,9}};
     for (const auto& pair : invalid) {
         if (sr_swap(&g, pair[0], pair[1]) || memcmp(&g, &before, sizeof g))
@@ -398,6 +427,10 @@ inline const char* chains() {
         !clearState(g,hits) || g.score != g.award) return "recursive blast or double score";
     for (int i = 0; i < 56; ++i)
         if (g.fired[i] != g.power[i]) return "missed chained power";
+    if (g.delay[27] || !g.delay[25] || !g.delay[30] ||
+        g.delay[9] <= g.delay[25] || g.delay[9] <= g.delay[30] ||
+        g.delay[12] <= g.delay[9] || g.delay[20] <= g.delay[12] ||
+        g.stages != g.delay[20]) return "chain firing order";
     sr_step(&g);
     if (g.phase != Phase::Fall || !validTiles(g)) return "chain refill";
     for (uint8_t p : g.power) if (p) return "spent power survived";
@@ -437,7 +470,7 @@ inline const char* gravity() {
     g.power[4] = Prism;
     g.tiles[4] = 0;
     g.power[5] = Nova;
-    const Game before = g;
+    const Game& before = remember(g);
     sr_step(&g);
     if (g.phase != Phase::Fall || !g.duration || !validTiles(g) || g.rng == before.rng)
         return "refill state";
@@ -474,7 +507,7 @@ inline const char* outcomes() {
             sr_step(&g);
         if (g.phase != expected || g.chain < 2 || g.score < 40 || g.moves || g.duration)
             return "last move outcome";
-        const Game ended = g;
+        const Game& ended = remember(g);
         if (sr_swap(&g, 0, 1)) return "input after result";
         sr_step(&g);
         if (memcmp(&g, &ended, sizeof g)) return "unstable result";
@@ -602,7 +635,7 @@ inline const char* objectives() {
     }
 
     // A high score cannot bypass any unfinished objective.
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i <= BombGoal; ++i) {
         fixture(g);
         g.moves = g.goal = 0;
         g.score = 9999;
@@ -662,7 +695,7 @@ inline const char* boosters() {
         g.moves != 18 || !counts(g)) return "hammer impact";
     for (int i = 0; i < 128 && g.phase != Phase::Ready; ++i) sr_step(&g);
     if (g.phase != Phase::Ready || sr_boost(&g, Hammer, 35, 0)) return "hammer reused";
-    const Game before = g;
+    const Game& before = remember(g);
     if (!sr_boost(&g, Shuffle, 0, 0) || g.phase != Phase::Mix || g.boosters ||
         g.score != before.score || g.moves != 18 || !playable(g) ||
         memcmp(g.kind, before.kind, sizeof g.kind) || memcmp(g.jelly, before.jelly, sizeof g.jelly) ||
@@ -672,6 +705,212 @@ inline const char* boosters() {
     if (g.phase != Phase::Ready || sr_boost(&g, Shuffle, 0, 0)) return "shuffle reused";
     sr_start(&g, 1, 42);
     return storage.intact() && g.boosters == 7 ? nullptr : "booster reset";
+}
+
+inline const char* mechanics() {
+    Guarded storage;
+    Game& g = storage.game;
+
+    // A single wall splits a triple or square. At 27 the two horizontal
+    // indices differ by more than one bit, so XOR cannot stand in for stride.
+    for (unsigned wall : {1,2}) {
+        fixture(g, wall == 1 ? cells({26,27,28}) : cells({19,27,35}));
+        g.fence[27] = wall;
+        g.power[55] = Fin;
+        const int across = wall == 1 ? 28 : 35;
+        if (sr_swap(&g,27,across) || sr_swap(&g,across,27) ||
+            sr_boost(&g,Switch,27,across)) return "crossed fence";
+        g.phase = Phase::Fall;
+        sr_step(&g);
+        if (g.phase != Phase::Ready || !playable(g)) return "line crossed fence";
+        if (!sr_swap(&g,27,wall == 1 ? 35 : 28)) return "parallel swap blocked";
+    }
+    for (int edge : {18,19,26}) {
+        fixture(g, cells({18,19,26,27}));
+        g.fence[edge] = edge == 19 ? 2 : 1;
+        g.power[55] = Fin;
+        g.phase = Phase::Fall;
+        sr_step(&g);
+        if (g.phase != Phase::Ready || !playable(g)) return "square crossed fence";
+    }
+    // Equal colors on both sides still form two independent groups.
+    fixture(g, cells({24,25,26,27,28,29,30,31}));
+    g.fence[27] = 1;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.born[24] != Column || g.born[28] != Column ||
+        !clearState(g,cells({25,26,27,29,30,31}),2)) return "groups merged across fence";
+    fixture(g);
+    g.fence[19] = 2;
+    g.marked[27] = 1;
+    g.phase = Phase::Clear;
+    sr_step(&g);
+    if (g.source[27] || g.source[19] != 20 || !validTiles(g)) return "gravity crossed fence";
+
+    // Filling a portal exit and sliding into a pocket must preserve the
+    // actual source, special and item, even after vertical packing.
+    for (bool portal : {false,true}) {
+        fixture(g);
+        const int src = portal ? 10 : 18, dst = portal ? 45 : 27;
+        if (portal) {
+            g.portalIn = src+1;
+            g.portalOut = dst+1;
+        } else {
+            block(g,19,Frost);
+        }
+        uint8_t color = g.tiles[src];
+        g.power[src] = Nova;
+        g.item[src] = g.left[KeyGoal] = g.total[KeyGoal] = 1;
+        g.marked[dst] = 1;
+        g.phase = Phase::Clear;
+        sr_step(&g);
+        if (g.phase != Phase::Fall || g.source[dst] != src+1 || g.drop[dst] != dst/8-src/8 ||
+            g.tiles[dst] != color || g.item[dst] != 1 || g.power[dst] != Nova ||
+            !validTiles(g) || !counts(g)) return portal ? "portal transfer" : "diagonal transfer";
+    }
+
+    // A cage can join a match but cannot move. A chest and a gate must
+    // remain solid until the last key and ordered color are collected.
+    for (unsigned pending : {0,1}) {
+        fixture(g, cells({26,27,28}));
+        g.kind[27] = Cage;
+        g.left[CageGoal] = g.total[CageGoal] = 1;
+        g.kind[17] = Chest;
+        g.kind[20] = Gate;
+        g.tiles[17] = g.tiles[20] = 0;
+        g.item[26] = 1;
+        g.item[0] = pending;
+        g.left[KeyGoal] = g.total[KeyGoal] = 1+pending;
+        g.gateColor = 6;
+        g.left[6] = g.total[6] = 3+pending;
+        if (sr_swap(&g,27,28) || sr_swap(&g,16,17) || sr_swap(&g,19,20) ||
+            sr_boost(&g,Hammer,17,0) || sr_boost(&g,Hammer,20,0)) return "moved a lock";
+        g.phase = Phase::Fall;
+        sr_step(&g);
+        if (g.phase != Phase::Clear || g.hit[27] != Cage || g.kind[27] ||
+            g.item[26] || g.left[KeyGoal] != pending || g.left[6] != pending ||
+            !counts(g)) return "cage or key collection";
+        if (g.kind[17] != (pending ? Chest : Open) || g.kind[20] != (pending ? Gate : Open) ||
+            g.hit[17] != (pending ? Open : Chest) || g.hit[20] != (pending ? Open : Gate))
+            return "early or missing unlock";
+    }
+
+    // On a paid turn, rotate exactly once before ticking the bomb. Its
+    // last turn is playable, and a match on that turn can still save it.
+    fixture(g);
+    const int loop[] = {18,19,20,28,27,26};
+    for (int i = 0; i < 6; ++i) g.belt[loop[i]] = 1 + loop[(i+1)%6];
+    g.beltStart = 19;
+    g.power[55] = Fin;
+    g.power[27] = Column;
+    g.item[20] = 3;
+    g.left[BombGoal] = g.total[BombGoal] = 1;
+    g.phase = Phase::Fall;
+    g.paid = 1;
+    const Game& before = remember(g);
+    sr_step(&g);
+    if (g.phase != Phase::Belt || g.paid != 2 || !g.duration) return "missing belt rotation";
+    for (int src : loop) {
+        int dst = before.belt[src]-1;
+        if (g.source[dst] != src+1 || g.tiles[dst] != before.tiles[src] ||
+            g.item[dst] != before.item[src] || g.power[dst] != before.power[src])
+            return "belt permutation";
+    }
+    sr_step(&g);
+    if (g.phase != Phase::Ready || g.item[28] != 2 || g.expired || !counts(g))
+        return "bomb tick after belt";
+    if (!sr_boost(&g,Switch,0,1)) return "free bomb turn";
+    sr_step(&g);
+    sr_step(&g);
+    if (g.phase != Phase::Ready || g.item[28] != 2 || g.expired) return "free turn ticked bomb";
+    g.phase = Phase::Fall;
+    g.beltStart = 0;
+    g.paid = 1;
+    sr_step(&g);
+    if (g.phase != Phase::Lost || g.expired != 29 || g.stars || !g.moves)
+        return "bomb failed to expire";
+    fixture(g, cells({26,27,36}));
+    g.item[36] = 2;
+    g.left[BombGoal] = g.total[BombGoal] = 1;
+    if (!exchange(g,36,28) || g.item[28] || g.left[BombGoal] || !counts(g))
+        return "last tick defuse";
+
+    // Isolate existing chocolate so the only possible spread originates
+    // from the generator in the opposite corner.
+    fixture(g);
+    block(g,0,Choc);
+    block(g,1,Gap);
+    block(g,8,Gap);
+    g.kind[55] = Generator;
+    g.tiles[55] = 0;
+    g.power[16] = Fin;
+    g.turn = 1;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Grow || (g.grew != 48 && g.grew != 55) ||
+        g.kind[55] != Generator || g.left[ChocGoal] != 2 || !counts(g))
+        return "generator spread";
+
+    // One Nova must hit the same area again after refill, exactly twice.
+    fixture(g, cells({26,27,28}));
+    g.power[27] = Nova;
+    g.phase = Phase::Fall;
+    for (unsigned wave = 1; wave <= 2; ++wave) {
+        sr_step(&g);
+        if (g.phase != Phase::Clear || g.echo[27] != wave || g.special != Nova ||
+            g.chain != wave || g.award != 90*wave) return "Nova second wave";
+        for (int i = 0; i < 56; ++i)
+            if (g.marked[i] != bool(footprint(27,Nova) & tile(i))) return "Nova echo area";
+        sr_step(&g);
+        if (g.phase != Phase::Fall || !validTiles(g)) return "Nova echo refill";
+    }
+    sr_step(&g);
+    if (g.phase != Phase::Ready || g.echo[27] || g.roundCleared != 18 ||
+        g.roundChain != 2 || g.score != 270) return "extra Nova echo";
+    return storage.intact() ? nullptr : "mechanics buffer overrun";
+}
+
+inline const char* rewards() {
+    Guarded storage;
+    Game& g=storage.game;
+    Progress p{};
+    p.day=9876;
+    if (!sr_spin(&p,0) || p.coins!=10 || sr_spin(&p,1) || p.prize!=1) return "spin once";
+    if (sr_buy(&p,Hammer) || !sr_buy(&p,Shuffle) || p.coins || p.inventory[2]!=1)
+        return "shop debit";
+    sr_open(&g,&p,1,42,0,0);
+    sr_step(&g);
+    if (!sr_tool(&g,&p,Shuffle,0,0) || p.inventory[2]!=1) return "free charge";
+    if (sr_tool(&g,&p,Shuffle,0,0) || p.inventory[2]!=1) return "stock during deal";
+    sr_step(&g);
+    if (!sr_tool(&g,&p,Shuffle,0,0) || p.inventory[2]) return "extra charge";
+    for (unsigned i=1; i<=5; ++i) {
+        if (sr_chest(&p)) return "early chest";
+        sr_open(&g,&p,i,55,1,0);
+        if (!g.difficulty || (i==1 && g.moves!=14)) return "hard mode";
+        g.phase=Phase::Won;
+        g.stars=2;
+        g.roundChain=5;
+        g.roundCombos=2;
+        if (!sr_record(&g,&p,0) || sr_record(&g,&p,0) || p.stars[i-1]!=2 ||
+            p.unlocked!=i+1 || p.earned!=14) return "campaign settlement";
+    }
+    if (p.achievements!=31 || p.streak!=5 || p.won!=5 || !sr_chest(&p) ||
+        sr_chest(&p) || p.coins!=90 || p.inventory[0]!=1) return "badges or chest";
+    sr_open(&g,&p,6,123,2,0);
+    if (!memchr(g.power,Prism,56)) return "streak gift";
+    sr_open(&g,&p,1,1,2,1);
+    const unsigned daily=g.level, rng=g.rng;
+    g.phase=Phase::Won;
+    g.stars=3;
+    if (!sr_record(&g,&p,1) || p.coins!=115 || p.unlocked!=6) return "daily reward";
+    sr_open(&g,&p,33,62,0,1);
+    if (g.level!=daily || g.rng!=rng || g.difficulty) return "daily changed";
+    g.phase=Phase::Won;
+    g.stars=3;
+    if (!sr_record(&g,&p,1) || p.earned || p.dailyWins!=1 ||
+        p.coins!=115 || !storage.intact()) return "duplicate daily payout";
+    return nullptr;
 }
 
 inline const char* playthrough() {
@@ -698,15 +937,21 @@ inline const char* playthrough() {
                     if (!g.cleared || g.cleared > 56 || g.award < 10 ||
                         g.score != previous+g.award) return "playthrough score";
                 } else if (g.phase != Phase::Fall && g.phase != Phase::Mix &&
-                           g.phase != Phase::Grow && g.phase != Phase::Bonus) {
+                           g.phase != Phase::Grow && g.phase != Phase::Bonus &&
+                           g.phase != Phase::Belt) {
                     return "unexpected animation";
                 }
                 previous = g.score;
                 sr_step(&g);
             }
             if (g.duration) return "cascade step limit";
-            if (g.score < previous || matched(g.tiles) || !validTiles(g) || !counts(g))
+            if (g.score < previous || matched(g.tiles,g.fence) || !validTiles(g) || !counts(g))
                 return "unsettled round";
+            if (g.expired) {
+                if (g.expired > 56 || g.item[g.expired-1] != 2 ||
+                    g.phase != Phase::Lost || g.stars) return "invalid bomb loss";
+                break;
+            }
             if (complete(g) || !g.moves) {
                 if (g.phase != (complete(g) ? Phase::Won : Phase::Lost) ||
                     (complete(g) ? !g.stars || g.stars > 3 : g.stars != 0))

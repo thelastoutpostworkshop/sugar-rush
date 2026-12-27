@@ -43,7 +43,7 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     ui.audio = true;
     sr_start(&g,1,0x12345678);
     sr_step(&g);
-    uint32_t seen[48]{};
+    uint32_t seen[80]{};
     unsigned frames = 0;
     auto draw = [&](Page page, uint32_t now) {
         if (frames == sizeof(seen)/sizeof(seen[0])) return false;
@@ -99,16 +99,16 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
             !draw(Page::Play,g.duration/2)) return "Combo redraw";
         if (g.combo==34 && !draw(Page::Play,g.duration*3/4)) return "Fin impact redraw";
     }
-    // Use actual layouts across the three regions and the same board in
+    // Use actual layouts across all ten regions and the same board in
     // the preview and in play. Check live counters, map medals and tools.
     ui.guideTools = true;
     if (!draw(Page::Guide,100)) return "Booster guide redraw";
-    ui.unlocked = 26;
+    ui.unlocked = 97;
     for (unsigned i=0; i<ui.unlocked-1; ++i) ui.stars[i]=1+i%3;
-    for (ui.mapPage=0; ui.mapPage<3; ++ui.mapPage)
+    for (ui.mapPage=0; ui.mapPage<Levels/10; ++ui.mapPage)
         if (!draw(Page::Map,100)) return "Level map redraw";
-    ui.mapPage=2;
-    for (unsigned level : {8u,16u,19u,30u}) {
+    ui.mapPage=9;
+    for (unsigned level : {8u,16u,19u,36u,41u,51u,61u,71u,81u,100u,30u}) {
         sr_start(&g,level,0x01234567);
         ui.level = level;
         if (!draw(Page::Intro,800)) return "Goal preview redraw";
@@ -130,6 +130,28 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     g.moves = 5;
     sr_step(&g);
     if (g.phase!=Phase::Bonus || !draw(Page::Play,400)) return "Victory beam redraw";
+    ui.day=10000;
+    strcpy(ui.date,"2027-05-18");
+    ui.coins=70;
+    for (Page page : {Page::Rewards,Page::Shop,Page::Stats,Page::Wheel,Page::Calendar,Page::Chests})
+        if (!draw(page,100)) return "Rewards menu redraw";
+    ui.achievePage=true;
+    if (!draw(Page::Stats,100)) return "Badges redraw";
+    ui.spinning=true;
+    if (!sr_spin(&ui,1) || !draw(Page::Wheel,750)) return "Wheel animation";
+    ui.spinning=false;
+    if (!draw(Page::Wheel,2500)) return "Spin outcome";
+    sr_start(&g,51,42);
+    sr_step(&g);
+    ui.selected=2;
+    ui.dragX=16;
+    if (!draw(Page::Play,300)) return "Drag preview";
+    ui.selected=-1;
+    ui.dragX=0;
+    g.paid=1;
+    g.phase=Phase::Fall;
+    sr_step(&g);
+    if (g.phase!=Phase::Belt || !draw(Page::Play,165)) return "Conveyor redraw";
     return nullptr;
 }
 
@@ -154,11 +176,36 @@ const char* audio(JsonObject metrics) {
     const char* failure = Sound::checkEffects(effects,peak);
     metrics["effects"] = effects;
     metrics["peak"] = peak;
+    if (!failure) {
+        metrics["themes"]=10;
+        metrics["voices"]=3;
+    }
     return failure;
 }
 
 template<const char* (*check)()>
 const char* engine(JsonObject) { return check(); }
+
+// Keep the complete campaign within the 16-command AMW suite limit.
+const char* terrain(JsonObject metrics) {
+    if (auto failure=EngineChecks::terrain()) return failure;
+    const char* failure=EngineChecks::mechanics();
+    metrics["mechanics"]=!failure;
+    return failure;
+}
+
+const char* boosters(JsonObject metrics) {
+    if (auto failure=EngineChecks::boosters()) return failure;
+    const char* failure=EngineChecks::rewards();
+    metrics["rewards"]=!failure;
+    return failure;
+}
+
+const char* playthrough(JsonObject metrics) {
+    const char* failure=EngineChecks::playthrough();
+    if (!failure) metrics["levels"]=Levels;
+    return failure;
+}
 
 // One registry for both discovery and execution. All requests take {}.
 struct Check {
@@ -175,10 +222,10 @@ constexpr Check checks[] = {
     {"chains",engine<EngineChecks::chains>},
     {"gravity",engine<EngineChecks::gravity>},
     {"outcomes",engine<EngineChecks::outcomes>},
-    {"terrain",engine<EngineChecks::terrain>},
+    {"terrain",terrain},
     {"objectives",engine<EngineChecks::objectives>},
-    {"boosters",engine<EngineChecks::boosters>},
-    {"playthrough",engine<EngineChecks::playthrough>},
+    {"boosters",boosters},
+    {"playthrough",playthrough},
     {"controls",controls},
     {"render",rendering},
     {"audio",audio}
