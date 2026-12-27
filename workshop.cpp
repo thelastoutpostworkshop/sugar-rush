@@ -43,9 +43,10 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     ui.audio = true;
     sr_start(&g,1,0x12345678);
     sr_step(&g);
-    uint32_t seen[24]{};
+    uint32_t seen[48]{};
     unsigned frames = 0;
     auto draw = [&](Page page, uint32_t now) {
+        if (frames == sizeof(seen)/sizeof(seen[0])) return false;
         ui.page = page;
         uint32_t checksum = 0;
         for (int pass=0; pass<2; ++pass) {
@@ -98,6 +99,37 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
             !draw(Page::Play,g.duration/2)) return "Combo redraw";
         if (g.combo==34 && !draw(Page::Play,g.duration*3/4)) return "Fin impact redraw";
     }
+    // Use actual layouts across the three regions and the same board in
+    // the preview and in play. Check live counters, map medals and tools.
+    ui.guideTools = true;
+    if (!draw(Page::Guide,100)) return "Booster guide redraw";
+    ui.unlocked = 26;
+    for (unsigned i=0; i<ui.unlocked-1; ++i) ui.stars[i]=1+i%3;
+    for (ui.mapPage=0; ui.mapPage<3; ++ui.mapPage)
+        if (!draw(Page::Map,100)) return "Level map redraw";
+    ui.mapPage=2;
+    for (unsigned level : {8u,16u,19u,30u}) {
+        sr_start(&g,level,0x01234567);
+        ui.level = level;
+        if (!draw(Page::Intro,800)) return "Goal preview redraw";
+        sr_step(&g);
+        if (!draw(Page::Play,300)) return "Objective board redraw";
+    }
+    g.moves = 4;
+    if (!draw(Page::Play,100) || !draw(Page::Play,450)) return "Low moves pulse";
+    ui.booster = Hammer;
+    if (!draw(Page::Play,100)) return "Hammer toolbar";
+    ui.booster = Switch;
+    if (!draw(Page::Play,100)) return "Switch toolbar";
+    ui.booster = 0;
+    if (!sr_boost(&g,Hammer,18,0) || g.hit[18]!=Thick ||
+        !draw(Page::Play,g.duration/2)) return "Frost impact redraw";
+    EngineChecks::fixture(g);
+    g.phase = Phase::Fall;
+    g.score = g.goal;
+    g.moves = 5;
+    sr_step(&g);
+    if (g.phase!=Phase::Bonus || !draw(Page::Play,400)) return "Victory beam redraw";
     return nullptr;
 }
 
@@ -143,6 +175,9 @@ constexpr Check checks[] = {
     {"chains",engine<EngineChecks::chains>},
     {"gravity",engine<EngineChecks::gravity>},
     {"outcomes",engine<EngineChecks::outcomes>},
+    {"terrain",engine<EngineChecks::terrain>},
+    {"objectives",engine<EngineChecks::objectives>},
+    {"boosters",engine<EngineChecks::boosters>},
     {"playthrough",engine<EngineChecks::playthrough>},
     {"controls",controls},
     {"render",rendering},

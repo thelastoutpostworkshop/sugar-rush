@@ -2,6 +2,7 @@
 #include "art.h"
 #include "candies.h"
 #include "powers_art.h"
+#include "world_art.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -74,10 +75,14 @@ int glyph(char c) {
     return found ? int(found-alphabet) : 0;
 }
 
-void text(int cx, int cy, const char* str, const Font& font, uint16_t color) {
+int widthOf(const char* str, const Font& font) {
     int width = 0;
     for (auto s=str; *s; ++s) width += font.widths[glyph(*s)];
-    int x = cx-width/2;
+    return width;
+}
+
+void text(int cx, int cy, const char* str, const Font& font, uint16_t color) {
+    int x = cx-widthOf(str,font)/2;
     int y = cy-(font.size*2/3)-1;
     for (; *str; ++str) {
         const int id = glyph(*str);
@@ -102,22 +107,37 @@ void number(int x, int y, const char* format, unsigned n, const Font& font, uint
 }
 
 void sprite(const uint16_t* src, const uint8_t* alpha, int x, int y,
-            int side, int flash, bool clip, bool flip=false) {
+            int side, int flash, bool clip, bool flip=false, int size=32) {
     if (side < 1) return;
-    const int delta = (32<<10)/side;
+    const int delta = (size<<10)/side;
     for (int j=0, sy=delta/2; j<side; ++j, sy+=delta) {
         const int py = y+j-side/2;
         if (clip ? unsigned(py-10)>=252 : unsigned(py)>=H) continue;
-        const int row = (sy>>10)*32;
+        const int row = (sy>>10)*size;
         for (int i=0, sx=delta/2; i<side; ++i, sx+=delta) {
             const int px = x+i-side/2;
-            const int p = row+(flip ? 31-(sx>>10) : (sx>>10));
+            const int p = row+(flip ? size-1-(sx>>10) : (sx>>10));
             if (unsigned(px)>=W || alpha[p]<5) continue;
             const uint16_t c = flash ? mix(src[p],white,flash) : src[p];
             auto& dst = fb[py*W+px];
             dst = alpha[p]>250 ? c : mix(dst,c,alpha[p]);
         }
     }
+}
+
+// Sprite order is shared with tools/world.py.
+enum Icon { CherryIcon, FrostIcon, ThickIcon, ChocIcon, JellyIcon, DoubleIcon,
+            HammerIcon, SwitchIcon, ShuffleIcon, MapIcon, EmptyStar, LockIcon };
+
+void icon(int id, int x, int y, int side=32, int flash=0, bool clip=false) {
+    sprite(worldPixels+id*1024,worldAlpha+id*1024,x,y,side,flash,clip);
+}
+
+int limit(int v, int low, int high) { return v<low ? low : v>high ? high : v; }
+
+int wave(uint32_t now, int period) {
+    int p = (now%period)*512/period;
+    return p<256 ? p : 511-p;
 }
 
 void candy(int id, int x, int y, int side=32, int flash=0, bool clip=false, int power=0,
@@ -176,9 +196,13 @@ void titlePage(const Screen& ui, uint32_t now) {
     shine(359,20,7-lift,cream);
     button(30,30,46,"?",false);
     audioIcon(450,30,ui);
-    button(240,196,178,"PLAY");
-    box(176,227,128,34,16,plum);
-    number(240,243,"LEVEL %02u",ui.level,normal,cream);
+    button(240,196,178,nullptr);
+    number(240,195,"PLAY LEVEL %02u",ui.level,normal,plum);
+    box(167,226,146,42,19,plum);
+    box(168,226,144,39,18,cream);
+    box(170,228,140,35,16,grape);
+    icon(MapIcon,201,246,28);
+    text(259,246,"MAP",normal,white);
     if (ui.level>1 || ui.level<ui.unlocked) {
         for (int dir=-1; dir<=1; dir+=2) {
             if ((dir<0 && ui.level==1) || (dir>0 && ui.level==ui.unlocked)) continue;
@@ -190,16 +214,189 @@ void titlePage(const Screen& ui, uint32_t now) {
     }
 }
 
-void stats(const Game& g, const Screen& ui) {
+void landscape(unsigned page) {
+    if (page==0) backdrop(route0Data,route0Colors);
+    else if (page==1) backdrop(route1Data,route1Colors);
+    else backdrop(route2Data,route2Colors);
+}
+
+void stars(int x, int y, unsigned n, int size, int spacing, unsigned elapsed) {
+    for (int i=0; i<3; ++i) {
+        const int u = x+(i-1)*spacing;
+        const int v = y-(i==1 ? size/6 : 0);
+        if (i<int(n) && elapsed>unsigned(100*i)) {
+            const int p = limit(int(elapsed)-100*i,0,240);
+            int bounce = p<120 ? p : 240-p;
+            candy(2,u,v-bounce/16,size+bounce/12);
+            if (p<225) shine(u+size/3,v-size/3,1+(225-p)/32,white);
+        } else icon(EmptyStar,u,v,size);
+    }
+}
+
+void route(const Screen& ui, uint32_t now) {
+    static const char* const names[] = {"BERRY HILLS", "COCOA COVE", "MINT MOON"};
+    const int page = limit(ui.mapPage,0,2);
+    landscape(page);
+    button(52,29,84,"HOME",false);
+    box(142,6,196,37,17,plum);
+    text(240,24,names[page],normal,cream);
+    int total=0;
+    for (uint8_t n : ui.stars) total+=n;
+    box(368,10,103,33,15,plum);
+    candy(2,386,26,27);
+    number(432,26,"%u/90",total,small,white);
+    for (int dir=-1; dir<=1; dir+=2) {
+        if (page+dir<0 || page+dir>=3) continue;
+        int x=240+dir*212;
+        button(x,144,46,nullptr,false);
+        for (int i=-8; i<=8; ++i)
+            span(x-2+dir*(4-(i>0?i:-i)),143+i,5,white);
+    }
+    for (int i=0; i<10; ++i) {
+        const unsigned level = page*10+i+1;
+        const int x=mapX(i), y=mapY(i);
+        const int state = level>ui.unlocked ? 0 : level==ui.level ? 2 : 1;
+        const int offset = state*56*56;
+        int size = state==2 ? 57+wave(now,1350)/40 : 56;
+        sprite(nodePixels+offset,nodeAlpha+offset,x,y,size,0,false,false,56);
+        number(x,y+1,"%u",level,normal,plum);
+        number(x,y-1,"%u",level,normal,white);
+        if (!state) icon(LockIcon,x+16,y+16,23);
+        else if (ui.stars[level-1]) stars(x,y+23,ui.stars[level-1],20,17,500);
+        if (state==2) {
+            shine(x-22,y-16,3+wave(now,880)/48,white);
+            shine(x+21,y-15,7-wave(now,880)/48,cream);
+        }
+    }
+    box(205,246,70,19,9,plum);
+    for (int i=0; i<3; ++i)
+        box(218+i*17,251,10,10,5,i==page ? gold : grape);
+}
+
+int tileX(int i) { return 28+(i%8)*36; }
+int tileY(int i) { return 28+(i/8)*36; }
+
+int objectives(const Game& g) {
+    int count=0;
+    for (unsigned n : g.total) count+=n>0;
+    return count;
+}
+
+void target(int id, int x, int y, int size, int flash=0) {
+    if (id>=1 && id<=6) candy(id,x,y,size,flash);
+    else icon(id==JellyGoal ? JellyIcon : id==FrostGoal ? FrostIcon :
+              id==FruitGoal ? CherryIcon : ChocIcon,x,y,size,flash);
+}
+
+// Animate one representative collected piece per objective, even on a
+// full-board cascade. The counters always show the score awarded by the engine.
+int collected(const Game& g, int id) {
+    if (g.phase!=Phase::Clear) return -1;
+    for (int i=0; i<56; ++i) {
+        const int hit=g.hit[i];
+        if ((id==JellyGoal && hit==1) || (id==FrostGoal && (hit==Frost || hit==Thick)) ||
+            (id==FruitGoal && hit==Fruit) || (id==ChocGoal && hit==Choc) ||
+            (id>=1 && id<=6 && g.marked[i] && g.tiles[i]==id)) return i;
+    }
+    return -1;
+}
+
+void counters(const Game& g, int t) {
+    const int count=objectives(g);
+    int slot=0;
+    for (int id=0; id<10; ++id) {
+        if (!g.total[id]) continue;
+        int x=CX+(2*slot++-count+1)*(count==3 ? 23 : 33);
+        int cell=collected(g,id);
+        int pulse=cell>=0 ? limit((t-170)/3,0,20) : 0;
+        target(id,x,74,24+pulse/5,pulse*5);
+        if (g.left[id]) number(x,94,"%u",g.left[id],small,white);
+        else {
+            for (int j=0; j<=11; ++j)
+                span(x-7+j,92+(j<4 ? j : 8-j),4,mint);
+        }
+        if (cell>=0 && t>32 && t<202) {
+            int p=(t-32)*256/170;
+            int u=tileX(cell)+(x-tileX(cell))*p/256;
+            int v=tileY(cell)+(74-tileY(cell))*p/256-p*(256-p)/600;
+            shine(u-8,v+5,4,cream);
+            target(id,u,v,24-p/40,40);
+        }
+    }
+}
+
+void starMeter(const Game& g) {
+    // The first star belongs to the level goal. Spare moves may push the
+    // score through either of the next two thresholds during the finale.
+    unsigned total=g.goal, left=g.score>=g.goal ? 0 : g.goal-g.score;
+    if (!g.goal) {
+        for (int i=0; i<10; ++i) {
+            total+=g.total[i];
+            left+=g.left[i];
+        }
+    }
+    int earned=0, fill=0;
+    if (left) {
+        if (left<total) fill=40*(total-left)/total;
+    } else if (total) {
+        earned=1;
+        fill=40;
+        if (g.score<g.star2) fill+=40*g.score/g.star2;
+        else if (g.score<g.star3) {
+            earned=2;
+            fill=80+40*(g.score-g.star2)/(g.star3-g.star2);
+        } else {
+            earned=3;
+            fill=120;
+        }
+    }
+    box(327,108,130,11,5,plum);
+    box(330,111,fill,5,2,mint);
+    for (int i=0; i<3; ++i) {
+        int x=369+40*i;
+        if (i<earned) candy(2,x,113,22);
+        else icon(EmptyStar,x,113,22);
+    }
+}
+
+void toolButton(int x, int id, const Game& g, const Screen& ui) {
+    const bool armed=ui.booster==unsigned(id);
+    const bool ready=g.boosters&(1u<<(id-1));
+    box(x-23,163,46,45,14,plum);
+    box(x-23,161,46,44,14,!ready ? grape : armed ? gold : cream);
+    box(x-21,163,42,40,12,!ready ? plum : armed ? pink : rgb(0x6745b8));
+    box(x-17,165,34,12,6,!ready ? plum : armed ? rgb(0xfa8190) : rgb(0x9463d4));
+    icon(HammerIcon+id-1,x,183,32);
+    if (!ready) {
+        for (int v=168; v<200; ++v)
+            for (int u=x-16; u<x+16; ++u) fb[v*W+u]=mix(fb[v*W+u],plum,145);
+        for (int i=-10; i<=10; ++i) span(x+i-1,183-i,3,lilac);
+    }
+}
+
+void stats(const Game& g, const Screen& ui, uint32_t now) {
     number(CX,23,"LEVEL %02u",g.level,normal,white);
-    text(CX,55,"SCORE",small,lilac);
-    number(CX,79,"%u",g.score,big,white);
-    const int filled = g.score>=g.goal ? 121 : 121*g.score/g.goal;
-    box(332,102,filled,8,4,mint);
-    if (filled>6) box(334,103,filled-4,2,1,white);
-    number(CX,130,"GOAL  %u",g.goal,small,gold);
-    text(369,167,"MOVES",small,plum);
-    number(433,166,"%u",g.moves,normal,g.moves<=3 ? pink : plum);
+    box(320,93,145,99,6,rgb(0x42246b));
+    char line[32];
+    snprintf(line,sizeof line,"SCORE %u",g.score);
+    text(CX,51,line,widthOf(line,normal)<143 ? normal : small,white);
+    if (ui.booster) {
+        text(CX,72,ui.booster==Hammer ? "TAP A TILE" : "SWAP TWO",small,gold);
+        text(CX,93,ui.booster==Hammer ? "TO BREAK IT" : "NEIGHBORS",small,white);
+    } else if (g.goal) {
+        number(CX,82,"GOAL %u",g.goal,small,gold);
+    } else {
+        const int t=g.duration ? int((now-ui.phaseStart)*256/g.duration) : 0;
+        counters(g,t);
+    }
+    starMeter(g);
+    const bool low=g.moves<5 && !g.bonus;
+    box(327,128,131,30,12,plum);
+    box(327,126,131,30,12,low ? mix(rgb(0xbd1046),rgb(0xfe4154),wave(now,860)) : cream);
+    const uint16_t ink=low ? white : plum;
+    text(368,141,g.bonus ? "BONUS" : "MOVES",small,ink);
+    number(431,141,"%u",g.bonus ? g.bonus : g.moves,normal,ink);
+    for (int id=1; id<=3; ++id) toolButton(339+53*(id-1),id,g,ui);
     audioIcon(339,235,ui);
     button(392,235,46,"?",false);
     button(445,235,46,nullptr,false);
@@ -207,12 +404,8 @@ void stats(const Game& g, const Screen& ui) {
     box(447,225,6,18,2,cream);
 }
 
-int tileX(int i) { return 28+(i%8)*36; }
-int tileY(int i) { return 28+(i/8)*36; }
-
 // Animation time runs from 0 to 256. The assembly resolver supplies every
 // source and destination, including chain reactions and Prism conversions.
-int limit(int v, int low, int high) { return v<low ? low : v>high ? high : v; }
 constexpr uint16_t glow[] = {white, rgb(0xff5888), gold, rgb(0x34efff),
                               rgb(0xadff55), rgb(0xf688ff), rgb(0xffa739)};
 
@@ -355,15 +548,81 @@ void fireworks(const Game& g, int t) {
     }
 }
 
+int materialIcon(int kind) {
+    return kind==Frost ? FrostIcon : kind==Thick ? ThickIcon :
+           kind==Choc ? ChocIcon : CherryIcon;
+}
+
+void floorLayer(const Game& g, int t) {
+    for (int i=0; i<56; ++i) {
+        int x=tileX(i), y=tileY(i);
+        if (g.kind[i]==Gap) {
+            // Connect adjacent cutouts into a single recessed shape.
+            box(x-18,y-18,36,36,0,rgb(0x160c35));
+            shine(x-6,y-7,2,rgb(0x503379));
+            span(x+7,y+2,1,grape);
+        }
+        if (g.jelly[i]) icon(g.jelly[i]>1 ? DoubleIcon : JellyIcon,x,y,35);
+        if (g.phase==Phase::Clear && g.hit[i]==1)
+            icon(g.jelly[i] ? DoubleIcon : JellyIcon,x,y,35*(256-t)/256,t/2);
+    }
+}
+
+void scenery(const Game& g, int t) {
+    for (unsigned i=0; i<56; ++i) {
+        const int x=tileX(i), y=tileY(i), kind=g.kind[i];
+        if (kind>=Frost && kind<=Choc) {
+            const bool growing = (g.phase==Phase::Grow && g.grew==i+1);
+            int side = growing ? (t<185 ? 38*t/185 : 32+(256-t)/12) : 32;
+            icon(materialIcon(kind),x,y,side,0,true);
+            if (growing) burst(x,y,t,29,gold);
+        }
+        if (kind==Fruit || (g.phase==Phase::Clear && g.hit[i]==Fruit)) {
+            // A small exit arrow stays below the fruit's column as it falls.
+            for (int k=-6; k<=6; ++k)
+                box(x+k,263-(k<0?-k:k),1,3,0,gold);
+        }
+        if (g.phase!=Phase::Clear || g.hit[i]<2) continue;
+        const int old = g.hit[i];
+        if (old==Fruit) {
+            icon(CherryIcon,x,y+38*t/256,32,0,true);
+            continue;
+        }
+        icon(materialIcon(old),x,y,32*(256-t)/256,t/2,true);
+        // Four crumbs split apart, then fall under gravity.
+        for (int k=0; k<4; ++k) {
+            int u=x+(k%2?1:-1)*t/(k<2?12:19);
+            int v=y+t*t/1250-t/(k<2?6:4);
+            if (unsigned(u-10)<288 && unsigned(v-10)<252)
+                box(u,v,6-t/48,6-t/48,1,old==Choc ? rgb(0xec935c) : white);
+        }
+    }
+}
+
+void celebration(const Game& g, int t) {
+    for (int j=0; j<30; ++j) {
+        int x=19+(j*73+16)%265, y=16+(t+j*51)%239;
+        shine(x,y,2+j%4,glow[1+j%6]);
+    }
+    int y=145-t/10;
+    box(37,y-32,234,69,20,plum);
+    box(37,y-35,234,68,20,cream);
+    box(40,y-32,228,62,18,pink);
+    text(154,y-10,"SUGAR RUSH!",big,white);
+    number(154,y+16,g.bonus==1 ? "%u BONUS MOVE" : "%u BONUS MOVES",g.bonus,small,cream);
+}
+
 void tiles(const Game& g, const Screen& ui, uint32_t now) {
     int t = g.duration ? int((now-ui.phaseStart)*256/g.duration) : 0;
     if (t>256) t=256;
     int ease = (t*t*(768-2*t))>>16;
-    bool hint = g.phase==Phase::Ready && ui.selected<0 && (now-ui.lastInput)>=6500;
+    bool hint = g.phase==Phase::Ready && !ui.booster && ui.selected<0 && (now-ui.lastInput)>=6500;
     const int beat = (now/45)%20;
     const int pulse = beat < 10 ? beat : 19-beat;
+    floorLayer(g,t);
     for (unsigned i=0; i<56; ++i) {
-        int x = tileX(i), y = tileY(i), side = 32, flash = 0;
+        if (g.kind[i]!=Open && g.kind[i]!=Fruit) continue;
+        int x = tileX(i), y = tileY(i), side = g.jelly[i] ? 27 : 32, flash = 0;
         int power = g.power[i];
         if (g.phase==Phase::Ready && (int(i)==ui.selected || (hint && (i==g.hintA || i==g.hintB)))) {
             const bool chosen = ui.selected>=0;
@@ -386,15 +645,26 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
             int p = g.target[i] ? limit((t-151)*256/105,0,256) : t;
             side = p<70 ? 32+p/13 : 37*(256-p)/186;
             flash = p<70 ? p*2 : 130;
+        } else if (g.phase==Phase::Bonus && (power==1 || power==2)) {
+            side=32+pulse/2;
+            flash=pulse*10;
+            shine(x-10,y-10,4+pulse/2,gold);
         } else if ((g.phase==Phase::Fall || g.phase==Phase::Mix) && g.drop[i]) {
             // Accelerate to the landing, followed by a small rebound.
             if (t<200) y -= (36*g.drop[i])*(40000-t*t)/40000;
             else y -= ((t-200)*(256-t))/210;
         }
-        candy(g.tiles[i],x,y,side,flash,true,power);
+        if (g.kind[i]==Fruit) icon(CherryIcon,x,y,side,flash,true);
+        else candy(g.tiles[i],x,y,side,flash,true,power);
     }
+    scenery(g,t);
+    if (g.phase==Phase::Bonus) celebration(g,t);
     if (g.phase==Phase::Clear && g.special) fireworks(g,t);
-    if (g.phase==Phase::Mix && g.score) {
+    if (g.phase==Phase::Clear && g.action==Hammer && g.chain==1 && t<130 && g.from<56) {
+        int x=tileX(g.from), y=tileY(g.from);
+        icon(HammerIcon,x+5,y-11+(t<60?t-60:60-t)/3,36,0,true);
+    }
+    if (g.phase==Phase::Mix && (g.score || g.action==Shuffle)) {
         box(71,115,166,42,16,plum);
         text(154,136,"REMIX!",normal,mint);
     }
@@ -424,11 +694,89 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
     text(x,y,award,normal,g.special ? mint : gold);
 }
 
-void guide() {
+void card() {
     box(10,7,460,264,22,plum);
     box(10,3,460,264,22,cream);
     box(13,6,454,258,20,grape);
     box(16,9,448,252,18,rgb(0x43246e));
+}
+
+void goalRow(int id, unsigned amount, int x, int y, int size, int height) {
+    static const char* const orders[] = {
+        "CLEAR %u JELLY LAYERS", "COLLECT %u HEARTS", "COLLECT %u STARS",
+        "COLLECT %u RINGS", "COLLECT %u LIMES", "COLLECT %u JEWELS",
+        "COLLECT %u TWISTS", "BREAK %u FROSTING LAYERS", "DROP %u CHERRIES",
+        "CLEAR ALL CHOCOLATE", "SCORE %u POINTS"
+    };
+    char label[36];
+    snprintf(label,sizeof label,id==FruitGoal && amount==1 ? "DROP %u CHERRY" : orders[id],amount);
+    box(x+38,y-height/2,404,height,12,rgb(0x2d1557));
+    if (id==10) candy(2,x+77,y,size);
+    else target(id,x+77,y,size);
+    text(x+268,y,label,normal,white);
+}
+
+const char* tip(const Game& g) {
+    if (g.total[ChocGoal]) return "MATCH BESIDE CHOCOLATE TO STOP ITS SPREAD.";
+    if (g.total[FruitGoal]) return "CLEAR BELOW THE FRUIT TO DROP IT TO THE EXIT.";
+    if (g.total[FrostGoal]) return "MATCH BESIDE FROSTING TO BREAK A LAYER.";
+    if (g.total[JellyGoal]) return "MATCH ON THE BLUE TILES TO PEEL OFF JELLY.";
+    if (g.goal) return "LINE UP THREE OR MORE CANDIES TO SCORE.";
+    return "MATCH THE CANDIES SHOWN ABOVE.";
+}
+
+void intro(const Game& g, const Screen& ui, uint32_t now) {
+    landscape((g.level-1)/10);
+    card();
+    const uint32_t age=now-ui.phaseStart;
+    number(141,32,"LEVEL %02u",g.level,big,gold);
+    box(267,17,151,32,14,mint);
+    number(342,33,"%u MOVES",g.moves,normal,plum);
+    const int count=g.goal ? 1 : objectives(g);
+    int row=0;
+    for (int id=0; id<=10; ++id) {
+        unsigned countLeft=id==10 ? g.goal : g.total[id];
+        if (!countLeft || (g.goal && id!=10)) continue;
+        // Stagger arrivals, then let the objective tokens bob gently.
+        int p=limit(int(age)-row*70,0,240);
+        int y=105+(2*row-count+1)*(count==2 ? 24 : 18);
+        int scale=(count==1 ? 38 : count==2 ? 26 : 20)+p/24+wave(now+row*430,1450)/86;
+        goalRow(id,countLeft,(240-p)*(240-p)/3000,y,scale,count==1 ? 68 : count==2 ? 43 : 33);
+        if (p>30 && p<226) shine(59,y-6,1+(226-p)/32,gold);
+        ++row;
+    }
+    text(240,175,tip(g),small,cream);
+    button(84,216,112,"MAP",false);
+    button(240,216,178,"START");
+    for (int n=2; n<=3; ++n) {
+        int y=205+(n-2)*22;
+        for (int j=0; j<n; ++j) candy(2,352+j*15,y,18);
+        number(426,y,"%u",n==2 ? g.star2 : g.star3,small,gold);
+    }
+}
+
+void toolsGuide() {
+    text(240,25,"BOOSTERS",normal,gold);
+    text(240,46,"EACH TOOL IS FREE ONCE PER ROUND.",small,white);
+    static const char* const names[]={"HAMMER","SWITCH","SHUFFLE"};
+    static const char* const hints[]={"TAP A TILE TO SMASH IT.",
+        "SWAP WITHOUT A MATCH.", "MIX THE CANDIES."};
+    for (int i=0; i<3; ++i) {
+        int y=74+i*39;
+        box(29,y-17,422,35,10,rgb(0x2b1551));
+        icon(HammerIcon+i,56,y,31);
+        text(123,y,names[i],small,mint);
+        text(306,y,hints[i],small,cream);
+    }
+    text(240,181,"TAP HAMMER OR SWITCH AGAIN TO CANCEL.",small,white);
+    button(84,216,112,"POWERS",false);
+    button(240,216,178,"GOT IT");
+    text(240,251,"SHUFFLE WORKS AS SOON AS YOU TAP IT.",small,gold);
+}
+
+void guide(bool tools) {
+    card();
+    if (tools) return toolsGuide();
     text(240,25,"HOW TO PLAY",normal,gold);
     text(240,46,"SWIPE OR TAP NEIGHBORS. MATCH 3 TO SCORE.",small,white);
     struct Card { int color,power; const char *name,*action; };
@@ -448,13 +796,14 @@ void guide() {
     }
     text(240,163,"MATCH A POWER OR SWAP TWO FOR A COMBO.",small,cream);
     text(240,181,"SWAP A FIN OR PRISM WITH ANY CANDY.",small,cream);
+    button(84,216,112,"TOOLS",false);
     button(240,216,178,"GOT IT");
-    text(240,251,"REACH YOUR GOAL IN 18 MOVES",small,gold);
+    text(240,251,"FINISH ALL GOALS BEFORE MOVES RUN OUT.",small,gold);
 }
 
 void dialog(const Game& g, const Screen& ui, uint32_t now) {
     for (int p=0; p<W*H; ++p) fb[p]=mix(fb[p],rgb(0x1b0f3e),155);
-    if (ui.page==Page::Guide) return guide();
+    if (ui.page==Page::Guide) return guide(ui.guideTools);
     const bool pause = ui.page==Page::Pause;
     const bool win = ui.page==Page::Result && g.phase==Phase::Won;
     if (win) {
@@ -470,9 +819,15 @@ void dialog(const Game& g, const Screen& ui, uint32_t now) {
     const char* title = pause ? "PAUSED" :
                         win ? (g.level==Levels ? "ALL CLEAR!" : "LEVEL CLEAR!") : "OUT OF MOVES";
     text(240,45,title,big,gold);
-    candy(win ? 2 : 1,112,101,43);
-    candy(win ? 2 : 1,368,101,43);
-    number(240,83,"LEVEL %02u",g.level,small,lilac);
+    if (win) {
+        stars(240,84,g.stars,38,52,now-ui.phaseStart);
+        shine(113,90,4+wave(now,850)/32,mint);
+        shine(367,90,12-wave(now,850)/32,mint);
+    } else {
+        candy(1,112,101,43);
+        candy(1,368,101,43);
+        number(240,83,"LEVEL %02u",g.level,small,lilac);
+    }
     number(240,111,"SCORE  %u",g.score,normal,white);
     number(240,137,"BEST  %u",ui.best,small,mint);
     if (pause) {
@@ -488,12 +843,14 @@ void dialog(const Game& g, const Screen& ui, uint32_t now) {
 
 void render(uint16_t* pixels, const Game& game, const Screen& screen, uint32_t now) {
     fb = pixels;
+    if (screen.page==Page::Map) return route(screen,now);
+    if (screen.page==Page::Intro) return intro(game,screen,now);
     if (screen.page==Page::Title || screen.page==Page::Guide) {
         titlePage(screen,now);
     } else {
         backdrop(fieldData,fieldColors);
         tiles(game,screen,now);
-        stats(game,screen);
+        stats(game,screen,now);
     }
     if (screen.page!=Page::Title && screen.page!=Page::Play) dialog(game,screen,now);
 }
