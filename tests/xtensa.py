@@ -32,7 +32,7 @@ def disassemble():
         elf = Path(tmp) / 'engine.elf'
         subprocess.run([gcc, '-nostdlib', '-Wl,-Ttext=0x10000,-e,0x10000',
                         SOURCE, '-o', elf], check=True)
-        return subprocess.check_output([dump, '-d', elf], text=True)
+        return subprocess.check_output([dump, '-s', '-d', '-j', '.text', '-j', '.rodata', elf], text=True)
 
 
 def signed(n):
@@ -44,7 +44,18 @@ class Xtensa:
         self.mem = bytearray(65536)
         self.code = {}
         self.symbols = {}
+        # Use the bytes from the linked ELF for both the literal pool and
+        # read-only campaign data. Game state stays in separate writable RAM.
+        flash = {}
         for line in (disassembly or disassemble()).splitlines():
+            if line.startswith('Disassembly of section .rodata'):
+                break
+            data = re.match(r'^ ([0-9a-f]+) ((?:[0-9a-f]{8} ){1,4})', line)
+            if data:
+                addr = int(data[1], 16)
+                for i, value in enumerate(bytes.fromhex(data[2])):
+                    flash[addr+i] = value
+                continue
             label = re.match(r'^([0-9a-f]+) <(.*)>:', line)
             if label:
                 self.symbols[label[2]] = int(label[1], 16)
@@ -59,13 +70,19 @@ class Xtensa:
             op = op.removesuffix('.n')
             args = [0] * 4
             for i, value in enumerate(operands):
-                if i == len(operands) - 1 and (op.startswith('b') or op in ('j', 'call8')):
+                if op == 'l32r' and i == 1:
+                    args[i] = int(value, 16)
+                elif i == len(operands) - 1 and (op.startswith('b') or op in ('j', 'call8')):
                     args[i] = int(value, 16)
                 elif value.startswith('a'):
                     args[i] = int(value[1:])
                 else:
                     args[i] = int(value, 0)
+            if op == 'l32r':
+                op, args[1] = 'movi', sum(flash[args[1]+i] << (8*i) for i in range(4))
             self.code[pc] = (pc + len(raw) // 2, op, *args)
+
+        self.flash = flash
 
     def call(self, symbol, *args):
         r = [0xDEADBEEF] * 16
@@ -90,13 +107,17 @@ class Xtensa:
                     r = caller
                 case 'mov': r[d] = r[a]
                 case 'movi': r[d] = a & MASK
-                case 'l8ui': r[d] = mem[r[a] + b]
+                case 'l8ui':
+                    addr = r[a] + b
+                    r[d] = mem[addr] if addr < len(mem) else self.flash[addr]
                 case 's8i': mem[r[a] + b] = r[d] & 255
                 case 'l32i' | 's32i':
                     addr = r[a] + b
                     if addr & 3:
                         raise ValueError(f'Unaligned word at {addr:#x} in {pc:#x}')
-                    if op == 'l32i':
+                    if op == 'l32i' and addr >= len(mem):
+                        r[d] = sum(self.flash[addr+i] << (8*i) for i in range(4))
+                    elif op == 'l32i':
                         r[d] = struct.unpack_from('<I', mem, addr)[0]
                     else:
                         struct.pack_into('<I', mem, addr, r[d])
