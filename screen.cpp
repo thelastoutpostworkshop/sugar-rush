@@ -3,6 +3,7 @@
 #include "candies.h"
 #include "powers_art.h"
 #include "expansion.h"
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
@@ -198,7 +199,7 @@ void audioIcon(int x, int y, const Screen& ui) {
     button(x,y,46,nullptr,false);
     box(x-11,y-5,6,9,1,cream);
     for (int i=0; i<7; ++i) box(x-6+i,y-5-i,1,9+2*i,0,cream);
-    if (ui.muted || !ui.audio) {
+    if (!ui.volumePercent() || !ui.audio) {
         for (int i=-3; i<=3; ++i) {
             span(x+7+i,y+i,3,cream);
             span(x+7-i,y+i,3,cream);
@@ -206,7 +207,7 @@ void audioIcon(int x, int y, const Screen& ui) {
     } else {
         for (int i=-7; i<=7; ++i) {
             if (i>=-4 && i<=4) span(x+4-i*i/12,y+i-1,2,cream);
-            span(x+9-i*i/15,y+i-1,2,cream);
+            if (ui.volume>50) span(x+9-i*i/15,y+i-1,2,cream);
         }
     }
 }
@@ -1244,8 +1245,49 @@ void victorySparks(uint32_t age) {
     }
 }
 
+void volumePanel(const Screen& ui) {
+    using namespace VolumePanel;
+    const unsigned level=ui.volumePercent();
+    const int knob=left+int(level)*(right-left)/100;
+    box(28,28,424,222,28,plum);
+    box(28,23,424,221,28,cream);
+    box(31,26,418,215,25,grape);
+    box(34,29,412,209,22,rgb(0x43246e));
+
+    text(181,67,"VOLUME",big,cream);
+    box(265,43,110,46,22,violet);
+    if (level) {
+        number(308,67,"%u",level,big,gold);
+        // The game alphabet has a slash but no percent sign.
+        const int sign=level==100 ? 347 : level>=10 ? 340 : 333;
+        text(sign,68,"/",normal,gold);
+        box(sign-10,57,7,7,3,gold);
+        box(sign+4,69,7,7,3,gold);
+    } else text(320,67,"MUTED",normal,gold);
+
+    button(minusX,trackY,54,nullptr,false);
+    button(plusX,trackY,54,nullptr,false);
+    for (int x : {minusX,plusX}) box(x-10,trackY-3,21,5,2,white);
+    box(plusX-2,trackY-11,5,21,2,white);
+    box(left-10,trackY-10,right-left+20,20,10,grape);
+    box(left-8,trackY-8,right-left+16,16,8,violet);
+    if (level) box(left-7,trackY-7,knob-left+14,14,7,mint);
+    for (int x=left; x<=right; x+=(right-left)/10)
+        box(x-2,trackY-2,4,4,2,x<knob ? rgb(0x15988a) : lilac);
+    box(knob-18,trackY-15,36,36,18,plum);
+    box(knob-18,trackY-18,36,36,18,white);
+    box(knob-15,trackY-15,30,30,15,pink);
+    box(knob-12,trackY-13,24,21,10,rgb(0xff5c9e));
+    box(knob-7,trackY-10,12,5,2,cream);
+
+    button(muteX,buttonsY,116,level ? "MUTE" : "UNMUTE",false);
+    button(musicX,buttonsY,132,ui.music ? "MUSIC ON" : "MUSIC OFF",false);
+    button(doneX,buttonsY,116,"DONE");
+}
+
 void dialog(const Game& g, const Screen& ui, uint32_t now) {
     for (int p=0; p<W*H; ++p) fb[p]=mix(fb[p],rgb(0x1b0f3e),155);
+    if (ui.volumeOpen) return volumePanel(ui);
     if (ui.page==Page::Guide) return guide(ui);
     const bool pause = ui.page==Page::Pause;
     const bool win = ui.page==Page::Result && g.phase==Phase::Won;
@@ -1314,5 +1356,6 @@ void render(uint16_t* pixels, const Game& game, const Screen& screen, uint32_t n
         tiles(game,screen,now);
         stats(game,screen,now);
     }
-    if (screen.page!=Page::Title && screen.page!=Page::Play) dialog(game,screen,now);
+    if (screen.volumeOpen || (screen.page!=Page::Title && screen.page!=Page::Play))
+        dialog(game,screen,now);
 }

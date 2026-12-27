@@ -68,6 +68,14 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     if (!draw(Page::Title,100) || !draw(Page::Guide,100)) return "Title or guide redraw";
     if (!draw(Page::Play,100) || !draw(Page::Play,6800)) return "Board or hint redraw";
     metrics["board_crc"] = seen[2];
+    ui.volumeOpen=true;
+    if (!draw(Page::Title,100)) return "Full volume redraw";
+    ui.volume=50;
+    if (!draw(Page::Title,100) || !draw(Page::Play,100)) return "Volume slider redraw";
+    ui.muted=true;
+    if (!draw(Page::Play,100)) return "Muted volume redraw";
+    ui.volumeOpen=ui.muted=false;
+    ui.volume=100;
     if (!draw(Page::Pause,100)) return "Pause redraw";
     if (!sr_swap(&g,g.hintA,g.hintB) || !draw(Page::Play,g.duration/2)) return "Swap redraw";
     sr_step(&g);
@@ -179,6 +187,7 @@ const char* audio(JsonObject metrics) {
     if (!failure) {
         metrics["themes"]=10;
         metrics["voices"]=3;
+        metrics["volume_ramp"]=true;
     }
     return failure;
 }

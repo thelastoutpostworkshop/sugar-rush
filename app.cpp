@@ -65,7 +65,12 @@ struct Session {
     int origin = -1, previous = -1, x0 = 0, y0 = 0;
 
     void cue(Fx effect, int strength = 1, unsigned hit = 0);
-    void toggleAudio();
+    bool draggingVolume = false;
+    unsigned volumeBeforeDrag = 100;
+    void openVolume(uint32_t now);
+    void adjustVolume(bool pressed, bool down, int x, int y, uint32_t now);
+    void setVolume(int percent, bool commit);
+    void toggleMusic();
     void open(unsigned level, uint32_t now, bool preview = true, bool daily = false);
     void play(uint32_t now);
     void beginAction(unsigned id, uint32_t now);
@@ -83,12 +88,35 @@ void Session::cue(Fx effect, int strength, unsigned hit) {
     if (this == &live) Sound::play(effect,strength,hit);
 }
 
-void Session::toggleAudio() {
+void Session::openVolume(uint32_t now) {
     if (!ui.audio) return;
-    ui.muted = !ui.muted;
-    if (this == &live) Sound::mute(ui.muted);
-    if (saving) prefs.putBool("muted",ui.muted);
-    cue(Fx::Tap);
+    pausedAt=now;
+    ui.volumeOpen=true;
+}
+
+void Session::toggleMusic() {
+    ui.music=!ui.music;
+    if (saving) prefs.putBool("music",ui.music);
+}
+
+void Session::setVolume(int percent, bool commit) {
+    // At zero keep the last audible setting for Unmute, even when a
+    // continuous drag passed through several intermediate values.
+    ui.muted=percent<=0;
+    if (!ui.muted) ui.volume=percent>100 ? 100 : unsigned(percent);
+    else if (draggingVolume) ui.volume=volumeBeforeDrag;
+    if (this==&live) {
+        if (!ui.muted) Sound::volume(ui.volume);
+        Sound::mute(ui.muted);
+    }
+    if (commit) {
+        if (saving) {
+            prefs.putUInt("volume",ui.volume);
+            prefs.putBool("muted",ui.muted);
+        }
+        cue(Fx::Tap);
+    }
+    dirty=true;
 }
 
 void Session::persist() {
@@ -201,11 +229,46 @@ bool hit(int x, int y, int cx, int cy, int w, int h=48) {
     return abs(x-cx)<=w/2 && abs(y-cy)<=h/2;
 }
 
+void Session::adjustVolume(bool pressed, bool down, int x, int y, uint32_t now) {
+    using namespace VolumePanel;
+    if (pressed) {
+        ui.lastInput=now;
+        dirty=true;
+        const int level=int(ui.volumePercent());
+        if (hit(x,y,minusX,trackY,58,56)) return setVolume(level-step,true);
+        if (hit(x,y,plusX,trackY,58,56)) return setVolume(level+step,true);
+        if (hit(x,y,muteX,buttonsY,116)) return setVolume(ui.muted ? int(ui.volume) : 0,true);
+        if (hit(x,y,musicX,buttonsY,132)) {
+            toggleMusic();
+            return cue(Fx::Tap);
+        }
+        if (hit(x,y,doneX,buttonsY,116) || !hit(x,y,240,134,424,222)) {
+            ui.volumeOpen=false;
+            if (ui.page==Page::Play) ui.phaseStart+=now-pausedAt;
+            return cue(Fx::Tap);
+        }
+        if (hit(x,y,(left+right)/2,trackY,right-left+44,64)) {
+            draggingVolume=true;
+            volumeBeforeDrag=ui.volume;
+        }
+    }
+    if (!draggingVolume) return;
+    if (!down) {
+        // A release has no new position. Save the final preview just once.
+        setVolume(int(ui.volumePercent()),true);
+        draggingVolume=false;
+        return;
+    }
+    constexpr int spacing=(right-left)/(100/step);
+    const int percent=x<=left ? 0 : x>=right ? 100 : (x-left+spacing/2)/spacing*step;
+    if (percent!=int(ui.volumePercent())) setVolume(percent,false);
+}
+
 void Session::menu(int x, int y, uint32_t now) {
     switch (ui.page) {
         case Page::Title:
             if (hit(x,y,240,196,182)) return open(ui.level,now);
-            if (hit(x,y,450,30,52)) return toggleAudio();
+            if (hit(x,y,450,30,52)) return openVolume(now);
             if (hit(x,y,30,30,52)) {
                 ui.guideTools=false;
                 ui.page=Page::Guide;
@@ -220,8 +283,7 @@ void Session::menu(int x, int y, uint32_t now) {
             break;
         case Page::Guide:
             if (hit(x,y,397,216,112)) {
-                ui.music=!ui.music;
-                if (saving) prefs.putBool("music",ui.music);
+                toggleMusic();
             } else if (hit(x,y,84,216,112)) ui.guideTools=!ui.guideTools;
             else if (hit(x,y,240,216,182)) ui.page=Page::Title;
             else return;
@@ -331,7 +393,7 @@ void Session::menu(int x, int y, uint32_t now) {
             ui.page=Page::Title;
             break;
         case Page::Play:
-            if (hit(x,y,339,235,50)) return toggleAudio();
+            if (hit(x,y,339,235,50)) return openVolume(now);
             if (game.phase==Phase::Ready) {
                 for (unsigned id=Hammer; id<=Shuffle; ++id) {
                     if (!hit(x,y,339+53*(id-1),184,46,44)) continue;
@@ -369,6 +431,7 @@ int cell(int x, int y) {
 void Session::input(bool down, int x, int y, uint32_t now) {
     const bool pressed=down && !held;
     held=down;
+    if (ui.volumeOpen) return adjustVolume(pressed,down,x,y,now);
     if (pressed) {
         ui.lastInput=now;
         dirty=true;
@@ -437,6 +500,8 @@ void Session::begin() {
             ui.best=prefs.getUInt("best",0);
         }
         ui.muted=prefs.getBool("muted",false);
+        const unsigned stored=prefs.getUInt("volume",100);
+        if (stored>=1 && stored<=100) ui.volume=stored;
         ui.music=prefs.getBool("music",true);
         ui.difficulty=prefs.getUInt("mode",0)%3;
     }
@@ -444,6 +509,7 @@ void Session::begin() {
     // Align the first rollover to the local compile time, without network setup.
     const char* stamp=__TIME__;
     dayStart=millis()-1000u*(3600*atoi(stamp)+60*atoi(stamp+3)+atoi(stamp+6));
+    Sound::volume(ui.volume);
     ui.audio=Sound::begin();
     Sound::mute(ui.muted);
     if (!ui.audio) Serial.println("Audio unavailable");
@@ -483,7 +549,7 @@ void Session::tick() {
         region=requested;
         Sound::music(region);
     }
-    if (ui.page==Page::Play && game.duration && now-ui.phaseStart>=game.duration)
+    if (!ui.volumeOpen && ui.page==Page::Play && game.duration && now-ui.phaseStart>=game.duration)
         advance(now);
 
     // Poll between frames. Only the low-move alert and hints animate at rest.
@@ -498,10 +564,10 @@ void Session::tick() {
     else if (ui.page==Page::Rewards || ui.page==Page::Chests) interval=85;
     else if (ui.page==Page::Result && game.phase==Phase::Won) interval=40;
 
-    if (dirty || (interval && now-lastDraw>=interval)) {
+    if (dirty || (!ui.volumeOpen && interval && now-lastDraw>=interval)) {
         dirty=false;
         lastDraw=now;
-        render(Board::pixels(),game,ui,ui.page==Page::Pause ? pausedAt : now);
+        render(Board::pixels(),game,ui,(ui.volumeOpen || ui.page==Page::Pause) ? pausedAt : now);
         Board::present();
     }
     delay(1);
@@ -552,7 +618,33 @@ const char* checkControls(unsigned& gestures) {
     tap(240,216);
     if (ui.page!=Page::Title) return "guide did not close";
     tap(450,30);
-    if (!ui.muted) return "mute toggle";
+    if (!ui.volumeOpen || ui.volumePercent()!=100) return "speaker panel";
+    tap(407,127);
+    if (ui.volume!=100) return "maximum volume";
+    tap(73,127);
+    if (ui.volume!=95) return "lower volume";
+    tap(240,127);
+    if (ui.volume!=50 || sim.draggingVolume) return "volume midpoint";
+    tap(108,199);
+    if (!ui.muted || ui.volumePercent() || ui.volume!=50) return "mute toggle";
+    tap(108,199);
+    if (ui.volumePercent()!=50) return "unmute level";
+    tap(240,199);
+    if (!ui.music || ui.volume!=50) return "panel music";
+    sim.input(true,240,127,now);
+    sim.input(true,460,239,now+=30);
+    if (ui.volumePercent()!=100 || !ui.volumeOpen) return "volume drag high";
+    sim.input(true,141,127,now+=30);
+    if (ui.volumePercent()!=5) return "volume drag step";
+    sim.input(true,10,10,now+=30);
+    sim.input(false,10,10,now+=30);
+    ++gestures;
+    if (!ui.muted || ui.volume!=50 || sim.draggingVolume) return "volume drag low";
+    tap(108,199);
+    tap(407,127);
+    if (ui.volumePercent()!=55) return "raise volume";
+    tap(372,199);
+    if (ui.volumeOpen || ui.page!=Page::Title) return "close volume";
     tap(159,246);
     if (ui.page!=Page::Map || ui.mapPage) return "map did not open";
     tap(mapX(1),mapY(1));
@@ -580,6 +672,14 @@ const char* checkControls(unsigned& gestures) {
     now+=1100;
     tap(240,177);
     if (ui.page!=Page::Play || now-ui.phaseStart!=64) return "pause clock";
+    tap(339,235);
+    if (!ui.volumeOpen || ui.volumePercent()!=55) return "board speaker";
+    now+=1200;
+    tap(240,127);
+    tap(11,11);
+    if (ui.volumeOpen || ui.volumePercent()!=50 || now-ui.phaseStart!=96 ||
+        ui.page!=Page::Play || g.phase!=Phase::Mix || ui.selected!=-1 || sim.origin!=-1)
+        return "volume stole board contact or time";
     sim.advance(now+=g.duration);
     if (g.phase!=Phase::Ready) return "opening deal";
     tapCell(0);
