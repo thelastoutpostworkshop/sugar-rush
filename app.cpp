@@ -11,31 +11,50 @@ namespace App {
 namespace {
 using Sound::Fx;
 
-Game game{};
-Screen ui;
-Preferences prefs;
-bool saving = false;
-bool dirty = true;
-uint32_t pausedAt, lastDraw;
+// Each session owns both its board and its in-progress touch gesture.
+// Only the live session is connected to sound and persistent settings.
+struct Session {
+    Game game{};
+    Screen ui;
+    bool saving = false, dirty = true;
+    uint32_t pausedAt = 0, lastDraw = 0;
+    bool held = false;
+    int origin = -1, previous = -1, x0 = 0, y0 = 0;
 
-void toggleAudio() {
-    if (!ui.audio) return;
-    ui.muted = !ui.muted;
-    Sound::mute(ui.muted);
-    if (saving) prefs.putBool("muted",ui.muted);
-    Sound::play(Fx::Tap);
+    void cue(Fx effect, int strength = 1);
+    void toggleAudio();
+    void start(unsigned level, uint32_t now);
+    void advance(uint32_t now);
+    void menu(int x, int y, uint32_t now);
+    void input(bool down, int x, int y, uint32_t now);
+    void begin();
+    void tick();
+};
+Session live;
+Preferences prefs;
+
+void Session::cue(Fx effect, int strength) {
+    if (this == &live) Sound::play(effect,strength);
 }
 
-void start(unsigned level, uint32_t now) {
-    sr_start(&game,level,esp_random());
+void Session::toggleAudio() {
+    if (!ui.audio) return;
+    ui.muted = !ui.muted;
+    if (this == &live) Sound::mute(ui.muted);
+    if (saving) prefs.putBool("muted",ui.muted);
+    cue(Fx::Tap);
+}
+
+void Session::start(unsigned level, uint32_t now) {
+    sr_start(&game,level,this == &live ? esp_random() : 0x12345678u);
     ui.page = Page::Play;
     ui.level = game.level;
     ui.selected = -1;
     ui.phaseStart = ui.lastInput = now;
-    Sound::play(Fx::Mix);
+    cue(Fx::Mix);
 }
 
-void advance(uint32_t now) {
+void Session::advance(uint32_t now) {
     const Phase before = game.phase;
     sr_step(&game);
     ui.phaseStart = now;
@@ -43,21 +62,21 @@ void advance(uint32_t now) {
     switch (game.phase) {
         case Phase::Ready:
             ui.lastInput = now;
-            if (before!=Phase::Reject) Sound::play(Fx::Drop);
+            if (before!=Phase::Reject) cue(Fx::Drop);
             break;
         case Phase::Reject:
-            Sound::play(Fx::Reject);
+            cue(Fx::Reject);
             break;
         case Phase::Clear:
-            Sound::play(game.special ? Fx::Special : Fx::Pop,game.chain);
+            cue(game.special ? Fx::Special : Fx::Pop,game.chain);
             break;
         case Phase::Mix:
-            Sound::play(Fx::Mix);
+            cue(Fx::Mix);
             break;
         case Phase::Won:
         case Phase::Lost:
             ui.page = Page::Result;
-            Sound::play(game.phase==Phase::Won ? Fx::Win : Fx::Lose);
+            cue(game.phase==Phase::Won ? Fx::Win : Fx::Lose);
             if (game.score>ui.best) {
                 ui.best = game.score;
                 if (saving) prefs.putUInt("best",ui.best);
@@ -75,7 +94,7 @@ bool hit(int x, int y, int cx, int cy, int w) {
     return abs(x-cx)<=w/2 && abs(y-cy)<=24;
 }
 
-void menu(int x, int y, uint32_t now) {
+void Session::menu(int x, int y, uint32_t now) {
     switch (ui.page) {
         case Page::Title:
             if (hit(x,y,240,196,182)) return start(ui.level,now);
@@ -117,7 +136,7 @@ void menu(int x, int y, uint32_t now) {
             } else return;
             break;
     }
-    Sound::play(Fx::Tap);
+    cue(Fx::Tap);
 }
 
 int cell(int x, int y) {
@@ -127,9 +146,7 @@ int cell(int x, int y) {
 
 // Latch the origin until release so that taps and swipes can coexist.
 // Ignore contacts that began while the board was resolving a move.
-void input(bool down, int x, int y, uint32_t now) {
-    static bool held = false;
-    static int origin = -1, previous, x0, y0;
+void Session::input(bool down, int x, int y, uint32_t now) {
     const bool pressed=down && !held;
     held=down;
     if (pressed) {
@@ -158,18 +175,17 @@ void input(bool down, int x, int y, uint32_t now) {
     if (from>=0 && to>=0 && sr_swap(&game,from,to)) {
         ui.selected=-1;
         ui.phaseStart=now;
-        Sound::play(Fx::Swap);
+        cue(Fx::Swap);
     } else {
         ui.selected=!swipe && previous==origin ? -1 : origin;
-        Sound::play(Fx::Tap);
+        cue(Fx::Tap);
     }
     ui.lastInput=now;
     origin=-1;
     dirty=true;
 }
-}  // namespace
 
-void begin() {
+void Session::begin() {
     saving=prefs.begin("sugar-rush",false);
     if (saving) {
         ui.unlocked=prefs.getUInt("unlocked",1);
@@ -184,7 +200,7 @@ void begin() {
     if (!saving) Serial.println("Progress will only be kept in RAM");
 }
 
-void tick() {
+void Session::tick() {
     int x,y;
     bool down=Board::touch(x,y);
     uint32_t now=millis();
@@ -209,4 +225,92 @@ void tick() {
     }
     delay(1);
 }
+}  // namespace
+
+void begin() { live.begin(); }
+void tick() { live.tick(); }
+
+#if SUGAR_RUSH_TESTS
+bool storageReady() { return live.saving; }
+
+const char* checkControls(unsigned& gestures) {
+    Session sim;
+    sim.ui.audio = true;
+    auto& g = sim.game;
+    auto& ui = sim.ui;
+    // Exercise the pause clock across the millis() wrap.
+    uint32_t now = UINT32_MAX-500;
+    gestures = 0;
+    auto tap = [&](int x, int y) {
+        sim.input(true,x,y,now);
+        sim.input(false,x,y,now+=32);
+        ++gestures;
+    };
+    auto tapCell = [&](int i) { tap(28+36*(i%8),28+36*(i/8)); };
+
+    tap(30,30);
+    if (ui.page!=Page::Guide) return "guide did not open";
+    tap(240,216);
+    if (ui.page!=Page::Title) return "guide did not close";
+    tap(450,30);
+    if (!ui.muted) return "mute toggle";
+    tap(240,196);
+    if (ui.page!=Page::Play || g.phase!=Phase::Mix) return "play button";
+    tap(445,235);
+    if (ui.page!=Page::Pause) return "pause button";
+    now+=1100;
+    tap(240,177);
+    if (ui.page!=Page::Play || now-ui.phaseStart!=64) return "pause clock";
+    sim.advance(now+=g.duration);
+    if (g.phase!=Phase::Ready) return "opening deal";
+    tapCell(0);
+    if (ui.selected!=0) return "first tile";
+    tapCell(0);
+    if (ui.selected!=-1) return "deselect";
+    tap(392,235);
+    if (now-ui.lastInput<6500) return "manual hint";
+
+    tapCell(g.hintA);
+    tapCell(g.hintB);
+    if (g.phase!=Phase::Swap || g.from!=g.hintA || g.to!=g.hintB)
+        return "two tap swap";
+    tapCell(7);
+    if (ui.selected!=-1) return "touch during swap";
+    sim.advance(now+=g.duration);
+    if (g.phase!=Phase::Clear || g.moves!=17) return "swap did not clear";
+
+    tap(445,235);
+    tap(161,227);
+    if (ui.page!=Page::Play || g.moves!=18 || g.score) return "retry";
+    sim.advance(now+=g.duration);
+    const int a = g.hintA, b = g.hintB;
+    int x = 28+36*(a%8), y = 28+36*(a/8);
+    sim.input(true,x,y,now);
+    sim.input(true,x+4,y-3,now+=16);
+    if (g.phase!=Phase::Ready || ui.selected!=a) return "swipe threshold";
+    x = 28+36*(b%8);
+    y = 28+36*(b/8);
+    sim.input(true,x,y,now+=16);
+    sim.input(false,x,y,now+=32);
+    ++gestures;
+    if (g.phase!=Phase::Swap || g.from!=unsigned(a) || g.to!=unsigned(b))
+        return "swipe direction";
+
+    // Force a short isolated round and exercise the real results menu.
+    g.goal = 30;
+    for (unsigned i=0; i<128 && g.duration; ++i) sim.advance(now+=g.duration);
+    if (ui.page!=Page::Result || g.phase!=Phase::Won || ui.best!=g.score ||
+        ui.unlocked!=2) return "result or unlock";
+    tap(240,177);
+    if (ui.page!=Page::Play || g.level!=2) return "next level";
+    tap(445,235);
+    tap(319,227);
+    if (ui.page!=Page::Title) return "home";
+    tap(117,196);
+    if (ui.level!=1) return "previous level";
+    tap(363,196);
+    if (ui.level!=2) return "unlocked level";
+    return nullptr;
+}
+#endif
 }  // namespace App

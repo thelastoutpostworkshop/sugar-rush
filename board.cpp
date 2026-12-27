@@ -31,6 +31,12 @@ bool readRegister(uint16_t reg, uint8_t* dst, size_t size) {
     return true;
 }
 
+bool probeTouch() {
+    uint8_t id[3];
+    return address && readRegister(ProductId, id, sizeof id) &&
+           id[0] == '9' && id[1] == '1' && id[2] == '1';
+}
+
 bool startTouch() {
     // Strap INT low for 0x5d and allow time for the GT911 to synchronize.
     // The factory configuration already matches the landscape display.
@@ -50,9 +56,7 @@ bool startTouch() {
     const uint8_t candidates[] = {0x5d, 0x14};
     for (uint8_t candidate : candidates) {
         address = candidate;
-        uint8_t id[3];
-        if (readRegister(ProductId, id, sizeof id) &&
-            id[0] == '9' && id[1] == '1' && id[2] == '1') return true;
+        if (probeTouch()) return true;
     }
     address = 0;
     return false;
@@ -124,4 +128,7 @@ bool touch(int& x, int& y) {
     y = lastY;
     return down;
 }
+#if SUGAR_RUSH_TESTS
+bool touchOnline() { return probeTouch(); }
+#endif
 }  // namespace Board

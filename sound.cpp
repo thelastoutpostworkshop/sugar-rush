@@ -187,4 +187,62 @@ void play(Fx fx, int strength) {
   const unsigned depth = strength < 1 ? 1 : strength > 8 ? 8 : strength;
   xTaskNotify(task, (depth << 8) | unsigned(fx), eSetValueWithOverwrite);
 }
+
+#if SUGAR_RUSH_TESTS
+const char* checkEffects(unsigned& effects, unsigned& peak) {
+  effects = peak = 0;
+  if (!task || !speaker) return "audio not initialized";
+
+  // The game loop owns this scratch space. Never queue audio to the live worker.
+  static Mixer probe;
+  static int16_t pcm[frames * 2];
+  unsigned popCrossings = 0;
+  constexpr int count = int(Fx::Lose) + 1;
+  for (int id = 0; id <= count; ++id) {
+    // One extra run measures the pitch of a long cascade against a normal pop.
+    const bool cascade = id == count;
+    const Fx fx = cascade ? Fx::Pop : Fx(id);
+    probe = {};
+    probe.trigger(fx, cascade ? 8 : 1);
+    unsigned crossings = 0, audible = 0;
+    int previous = 0;
+    bool busy = true;
+    for (int block = 0; busy && block < rate / frames; ++block) {
+      busy = probe.render(pcm, false);
+      for (int i = 0; i < frames; ++i) {
+        const int sample = pcm[2*i];
+        if (sample != pcm[2*i+1]) return "stereo mismatch";
+        const unsigned level = sample < 0 ? -sample : sample;
+        if (level >= 7500) return "effect hit limiter";
+        if (level > peak) peak = level;
+        if (level > 64) ++audible;
+        // Count rising zero crossings after the initial noise burst (25-60 ms).
+        if (block >= 5 && block < 12 && previous <= 0 && sample > 0) ++crossings;
+        previous = sample;
+      }
+    }
+    if (busy) return "effect timed out";
+    if (audible < frames || previous != 0) return "bad effect envelope";
+    if (cascade) {
+      if (!popCrossings || crossings <= popCrossings) return "pop pitch did not rise";
+    } else {
+      if (fx == Fx::Pop) popCrossings = crossings;
+      ++effects;
+    }
+  }
+
+  probe.trigger(Fx::Tap, 1);
+  if (!probe.render(pcm, false) || probe.render(pcm, true)) return "mute failed";
+  unsigned head = 0, tail = 0;
+  for (int i = 0; i < frames; ++i) {
+    const int sample = pcm[2*i];
+    if (i < frames / 4) head += sample < 0 ? -sample : sample;
+    if (i >= frames * 3 / 4) tail += sample < 0 ? -sample : sample;
+  }
+  if (head <= tail || pcm[2*frames-1]) return "missing mute fade";
+  if (probe.render(pcm, false)) return "mute did not stop";
+  for (auto sample : pcm) if (sample) return "mute not silent";
+  return nullptr;
+}
+#endif
 }  // namespace Sound

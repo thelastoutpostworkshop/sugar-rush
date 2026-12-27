@@ -1,0 +1,238 @@
+// Developer-only AMW v1 interface. No tests run at boot or on discovery.
+#if SUGAR_RUSH_TESTS
+
+#include "workshop.h"
+#include "app.h"
+#include "board.h"
+#include "screen.h"
+#include "sound.h"
+#include "engine_checks.h"
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <esp_app_desc.h>
+#include <esp_heap_caps.h>
+#include <esp_random.h>
+#include <esp_rom_crc.h>
+
+namespace Workshop {
+namespace {
+bool panelReady;
+char announcement[384];
+uint32_t lastReady;
+
+const char* health(JsonObject metrics) {
+    const bool touch = panelReady && Board::touchOnline();
+    metrics["panel_ready"] = panelReady;
+    metrics["gt911"] = touch;
+    metrics["settings"] = App::storageReady();
+    metrics["free_psram"] = ESP.getFreePsram();
+    metrics["min_heap"] = ESP.getMinFreeHeap();
+    if (!panelReady || !Board::pixels()) return "Display, touch or framebuffer initialization failed";
+    if (!touch) return "GT911 product ID read failed";
+    if (!App::storageReady()) return "Game preferences unavailable";
+    return nullptr;
+}
+
+// Exercise real drawing code in separate PSRAM. No LCD transfers or changes
+// to the displayed game. Complementary fills expose incomplete frame redraws.
+const char* checkFrames(uint16_t* buf, JsonObject metrics) {
+    constexpr size_t count = 480*272;
+    constexpr size_t bytes = count*sizeof(uint16_t);
+    Game g{};
+    Screen ui;
+    ui.audio = true;
+    sr_start(&g,1,0x12345678);
+    sr_step(&g);
+    uint32_t seen[12]{};
+    unsigned frames = 0;
+    auto draw = [&](Page page, uint32_t now) {
+        ui.page = page;
+        uint32_t checksum = 0;
+        for (int pass=0; pass<2; ++pass) {
+            buf[0] = 0x256a;
+            buf[count+1] = 0xac12;
+            memset(buf+1,pass ? 0xff : 0,bytes);
+            render(buf+1,g,ui,now);
+            if (buf[0]!=0x256a || buf[count+1]!=0xac12) return false;
+            uint32_t current = esp_rom_crc32_le(0,reinterpret_cast<uint8_t*>(buf+1),bytes);
+            if (pass && current!=checksum) return false;
+            checksum = current;
+            delay(1);
+        }
+        for (unsigned i=0; i<frames; ++i) if (seen[i]==checksum) return false;
+        seen[frames++] = checksum;
+        metrics["scenes"] = frames;
+        return true;
+    };
+    if (!draw(Page::Title,100) || !draw(Page::Guide,100)) return "Title or guide redraw";
+    if (!draw(Page::Play,100) || !draw(Page::Play,6800)) return "Board or hint redraw";
+    metrics["board_crc"] = seen[2];
+    if (!draw(Page::Pause,100)) return "Pause redraw";
+    if (!sr_swap(&g,g.hintA,g.hintB) || !draw(Page::Play,g.duration/2)) return "Swap redraw";
+    sr_step(&g);
+    if (g.phase!=Phase::Clear || !draw(Page::Play,g.duration/2)) return "Clear redraw";
+    sr_step(&g);
+    if (g.phase!=Phase::Fall || !draw(Page::Play,g.duration/2)) return "Gravity redraw";
+    g.duration = 0;
+    g.phase = Phase::Won;
+    if (!draw(Page::Result,100)) return "Win redraw";
+    g.phase = Phase::Lost;
+    if (!draw(Page::Result,100)) return "Loss redraw";
+    return nullptr;
+}
+
+const char* rendering(JsonObject metrics) {
+    auto buf = static_cast<uint16_t*>(heap_caps_malloc(
+        (480*272+2)*sizeof(uint16_t),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buf) return "No scratch framebuffer in PSRAM";
+    const char* failure = checkFrames(buf,metrics);
+    heap_caps_free(buf);
+    return failure;
+}
+
+const char* controls(JsonObject metrics) {
+    unsigned gestures = 0;
+    const char* failure = App::checkControls(gestures);
+    metrics["gestures"] = gestures;
+    return failure;
+}
+
+const char* audio(JsonObject metrics) {
+    unsigned effects = 0, peak = 0;
+    const char* failure = Sound::checkEffects(effects,peak);
+    metrics["effects"] = effects;
+    metrics["peak"] = peak;
+    return failure;
+}
+
+template<const char* (*check)()>
+const char* engine(JsonObject) { return check(); }
+
+// One registry for both discovery and execution. All requests take {}.
+struct Check {
+    const char* name;
+    const char* (*run)(JsonObject);
+};
+constexpr Check checks[] = {
+    {"health",health},
+    {"deals",engine<EngineChecks::deals>},
+    {"swaps",engine<EngineChecks::swaps>},
+    {"matches",engine<EngineChecks::matches>},
+    {"gravity",engine<EngineChecks::gravity>},
+    {"outcomes",engine<EngineChecks::outcomes>},
+    {"playthrough",engine<EngineChecks::playthrough>},
+    {"controls",controls},
+    {"render",rendering},
+    {"audio",audio}
+};
+
+bool validId(JsonString id) {
+    if (id.size()!=36) return false;
+    for (int i=0; i<36; ++i) {
+        char c = id.c_str()[i];
+        if (i==8 || i==13 || i==18 || i==23) {
+            if (c!='-') return false;
+        } else if (!(c>='0' && c<='9') && !(c>='a' && c<='f')) return false;
+    }
+    return true;
+}
+
+void request(const char* line) {
+    // Reject trailing input. ArduinoJson stops at the first closing brace.
+    struct Reader {
+        const char* next;
+        int read() { return *next ? static_cast<unsigned char>(*next++) : -1; }
+    } input{line};
+    JsonDocument req;
+    if (deserializeJson(req,input,DeserializationOption::NestingLimit(3)) ||
+        input.next[strspn(input.next," \t\r")] || !req["amw"].is<int>() ||
+        req["amw"]!=1 || req["command"]!="test") return;
+    const auto id = req["id"].as<JsonString>();
+    if (!validId(id)) return;
+
+    JsonDocument reply;
+    reply["amw"] = 1;
+    reply["id"] = id.c_str();
+    auto metrics = reply["metrics"].to<JsonObject>();
+    const char* failure = "Unknown test or invalid parameters";
+    const uint32_t start = micros();
+    const auto params = req["params"].as<JsonObjectConst>();
+    const auto name = req["name"].as<JsonString>();
+    bool skipped = false;
+    if (!params.isNull() && !params.size() && !name.isNull() && req.size()==5) {
+        for (const auto& test : checks) {
+            if (name.size()==strlen(test.name) && !memcmp(name.c_str(),test.name,name.size())) {
+                if (test.run==audio && !panelReady) {
+                    skipped = true;
+                    failure = "Board startup stopped before audio initialization";
+                } else {
+                    failure = test.run(metrics);
+                }
+                break;
+            }
+        }
+    }
+    metrics["elapsed_us"] = uint32_t(micros()-start);
+    metrics["free_heap"] = ESP.getFreeHeap();
+    reply["status"] = skipped ? "skipped" : (failure ? "failed" : "passed");
+    if (failure) reply["message"] = failure;
+    char output[512];
+    if (!reply.overflowed() && measureJson(reply)<sizeof output) {
+        serializeJson(reply,output,sizeof output);
+        Serial.println(output);
+    }
+}
+}  // namespace
+
+void begin(bool ready) {
+    panelReady = ready;
+    char build[13], boot[9];
+    const auto hash = esp_app_get_description()->app_elf_sha256;
+    for (int i=0; i<6; ++i) snprintf(build+2*i,3,"%02x",unsigned(hash[i]));
+    snprintf(boot,sizeof boot,"%08lx",static_cast<unsigned long>(esp_random()));
+    JsonDocument info;
+    info["amw"] = 1;
+    info["type"] = "ready";
+    info["firmware"] = "sugar-rush";
+    info["build"] = build;
+    info["boot"] = boot;
+    auto names = info["tests"].to<JsonArray>();
+    for (const auto& test : checks) names.add(test.name);
+    serializeJson(info,announcement,sizeof announcement);
+    lastReady = millis()-1000;
+}
+
+void poll() {
+    static char line[1536];
+    static size_t used = 0;
+    static bool discard = false;
+    static uint32_t lastByte = 0;
+    // HWCDC can briefly report a disconnect between USB packets. The
+    // inter-byte timeout below drops abandoned frames after reconnect.
+    if (!Serial) return;
+    const uint32_t now = millis();
+    if (now-lastReady>=1000 && Serial.availableForWrite()>=int(strlen(announcement)+2)) {
+        Serial.println(announcement);
+        lastReady = now;
+    }
+    if (now-lastByte>2000) {
+        used = 0;
+        discard = false;
+    }
+    for (int n=0; n<256 && Serial.available(); ++n) {
+        int b = Serial.read();
+        if (b<0) break;
+        lastByte = now;
+        if (b=='\n') {
+            line[used]=0;
+            if (!discard && used) request(line);
+            used=0;
+            discard=false;
+            break;
+        }
+        if (!b || used+1>=sizeof line) discard=true;
+        else if (!discard) line[used++]=char(b);
+    }
+}
+}  // namespace Workshop
+#endif

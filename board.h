@@ -14,4 +14,8 @@ void present();
 
 // Single-finger contact. On release, x and y keep the last valid position.
 bool touch(int& x, int& y);
+#if SUGAR_RUSH_TESTS
+// Read only the GT911 product ID, leaving pending touches alone.
+bool touchOnline();
+#endif
 }  // namespace Board
