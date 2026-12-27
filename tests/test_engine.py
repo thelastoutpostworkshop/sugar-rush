@@ -6,11 +6,11 @@ import unittest
 from xtensa import Xtensa
 
 BASE = 0x1000
-READY, SWAP, REJECT, CLEAR, FALL, MIX, WON, LOST, BONUS, GROW = range(10)
-OPEN, GAP, FROST, THICK, CHOC, FRUIT = range(6)
+READY, SWAP, REJECT, CLEAR, FALL, MIX, WON, LOST, BONUS, GROW, BELT = range(11)
+OPEN, GAP, FROST, THICK, CHOC, FRUIT, CAGE, CHEST, GATE, GENERATOR = range(10)
 JELLY_GOAL, FROST_GOAL, FRUIT_GOAL, CHOC_GOAL = 0, 7, 8, 9
 HAMMER, SWITCH, SHUFFLE = 1, 2, 3
-LEVELS = 30
+LEVELS = 100
 
 
 class Game(ct.LittleEndianStructure):
@@ -23,10 +23,11 @@ class Game(ct.LittleEndianStructure):
     ] + [(key, ct.c_uint8 * 56) for key in ('power', 'born', 'fired', 'target')] + [
         ('combo', ct.c_uint32)
     ] + [(key, ct.c_uint8 * 56) for key in ('shape', 'queue', 'kind', 'jelly', 'hit')] + [
-        ('left', ct.c_uint32 * 10), ('total', ct.c_uint32 * 10)
+        ('left', ct.c_uint32 * 13), ('total', ct.c_uint32 * 13)
     ] + [(key, ct.c_uint32) for key in (
-        'stars star2 star3 boosters action bonus grew turn'
-    ).split()]
+        'stars star2 star3 boosters action bonus grew turn gateColor beltStart portalIn portalOut '
+        'paid expired stages difficulty roundCombos roundCleared roundChain recorded'
+    ).split()] + [(key, ct.c_uint8 * 56) for key in ('item', 'fence', 'belt', 'source', 'delay', 'echo')]
 
 
 # No two equal neighbors, even two places apart. Color 6 is free for fixtures.
@@ -53,8 +54,8 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         self.cpu = Xtensa()
         self.game = Game.from_buffer(self.cpu.mem, BASE)
-        self.assertEqual(ct.sizeof(Game), 852)
-        self.assertEqual((Game.kind.offset, Game.left.offset, Game.stars.offset), (572, 740, 820))
+        self.assertEqual(ct.sizeof(Game), 1260)
+        self.assertEqual((Game.kind.offset, Game.left.offset, Game.stars.offset), (572, 740, 844))
         self.end = BASE + ct.sizeof(Game)
         self.guard = b'\xA5' * 64
         self.cpu.mem[BASE - 64:self.end + 64] = self.guard + b'\xA5' * ct.sizeof(Game) + self.guard
@@ -68,8 +69,8 @@ class EngineTests(unittest.TestCase):
     def assert_playable(self):
         g = self.game
         for n, p, k in zip(g.tiles, g.power, g.kind):
-            if k:
-                self.assertIn(k, range(GAP, FRUIT+1))
+            if k and k != CAGE:
+                self.assertIn(k, range(GAP, GENERATOR+1))
                 self.assertEqual((n, p), (0, 0))
             else:
                 self.assertTrue(n <= g.colors and (n == 0) == (p == 5) and p <= 5)
@@ -86,6 +87,9 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(g.left[FROST_GOAL], kinds.count(FROST) + 2*kinds.count(THICK))
         self.assertEqual(g.left[FRUIT_GOAL], kinds.count(FRUIT))
         self.assertEqual(g.left[CHOC_GOAL], kinds.count(CHOC))
+        self.assertEqual(g.left[10], kinds.count(CAGE))
+        self.assertEqual(g.left[11], list(g.item).count(1))
+        self.assertEqual(g.left[12], sum(t >= 2 for t in g.item))
 
     def test_deal_and_hints(self):
         g = self.game
@@ -122,7 +126,7 @@ class EngineTests(unittest.TestCase):
                     self.assertIn(FRUIT, g.kind)
                 elif 22 <= level <= 24:
                     self.assertIn(CHOC, g.kind)
-                elif level >= 25:
+                elif 25 <= level <= 30:
                     self.assertGreaterEqual(sum(bool(x) for x in g.left), 2)
                 self.assert_playable()
                 self.call('sr_step')
@@ -501,7 +505,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(g.boosters, 7)
 
     def test_all_objectives_required_and_star_thresholds(self):
-        for i in range(10):
+        for i in range(13):
             g = self.fixture()
             g.phase, g.goal, g.moves, g.score = FALL, 0, 0, 9999
             g.left[i] = g.total[i] = 1
@@ -524,6 +528,97 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(g.phase, WON)
         self.assertGreater(g.score, 0)
         self.assertEqual(g.stars, 1 + (g.score >= g.star2) + (g.score >= g.star3))
+
+    def test_every_fence_edge_in_both_directions(self):
+        g = self.fixture()
+        for a, b in PAIRS:
+            for first, second in ((a, b), (b, a)):
+                g.fence[a] = 1 if b-a == 1 else 2
+                self.assertFalse(self.call('sr_swap', first, second))
+                self.assertFalse(self.call('sr_boost', SWITCH, first, second))
+                g.fence[a] = 3 - g.fence[a]
+                self.assertTrue(self.call('sr_swap', first, second))
+                g.phase = READY
+                g.fence[a] = 0
+        for shape, i, bit in [((1, 2, 3), 1, 1), ((3, 11, 19), 11, 2),
+                              ((1, 2, 9, 10), 2, 2), ((1, 2, 9, 10), 9, 1)]:
+            g = self.fixture(shape)
+            g.fence[i] = bit
+            g.phase = FALL
+            self.call('sr_step')
+            self.assertNotEqual(g.phase, CLEAR)
+
+    def test_cage_key_gate_and_bomb(self):
+        g = self.fixture((26, 27, 28))
+        g.kind[26], g.kind[2], g.kind[11] = CAGE, CHEST, GATE
+        g.tiles[2] = g.tiles[11] = 0
+        g.item[27], g.item[28] = 1, 3
+        g.gateColor = 6
+        for goal in (6, 10, 11, 12):
+            g.left[goal] = g.total[goal] = 1
+        self.assertFalse(self.call('sr_swap', 26, 27))
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertFalse(any(g.left))
+        self.assertEqual([g.hit[i] for i in (26, 27, 28, 2, 11)], [6, 10, 11, 7, 8])
+        self.assertFalse(any(g.kind))
+        self.assertFalse(any(g.item))
+
+    def test_countdown_waits_for_paid_turn(self):
+        g = self.fixture()
+        g.power[55] = 4
+        g.item[12] = 2
+        g.left[12] = g.total[12] = 1
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.expired), (READY, 0))
+        g.phase, g.paid = FALL, 1
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.expired, g.stars), (LOST, 13, 0))
+
+    def test_diagonal_slide_and_portal_keep_identity(self):
+        for portal in (False, True):
+            g = self.fixture()
+            donor = 3 if portal else 17
+            if portal:
+                g.portalIn, g.portalOut = donor+1, 27
+            else:
+                self.block(18, FROST)
+            g.power[donor], g.item[donor] = 1, 7
+            g.marked[26] = 1
+            g.phase = CLEAR
+            self.call('sr_step')
+            self.assertEqual((g.source[26], g.tiles[26], g.power[26], g.item[26]),
+                             (donor+1, LATIN[donor], 1, 7))
+            self.assertEqual((sum(g.power), sum(g.item)), (1, 7))
+
+    def test_belt_rolls_once_and_preserves_items(self):
+        self.call('sr_start', 51, 122)
+        g = self.game
+        g.phase, g.paid = FALL, 1
+        old = list(g.tiles)
+        g.item[g.beltStart-1] = 1
+        g.left[11] = g.total[11] = 1
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.paid), (BELT, 2))
+        for i, target in enumerate(g.belt):
+            if target:
+                self.assertEqual((g.source[target-1], g.tiles[target-1]), (i+1, old[i]))
+        self.assertEqual(g.item[g.beltStart], 1)
+        self.assertEqual(self.settle().count(BELT), 1)
+
+    def test_ordered_chain_and_second_nova(self):
+        g = self.fixture((26, 27, 28))
+        g.power[27], g.power[30] = 1, 3
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertLess(g.delay[27], g.delay[30])
+        self.assertEqual(g.echo[30], 1)
+        self.call('sr_step')
+        self.assertEqual(g.phase, FALL)
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.echo[30]), (CLEAR, 2))
+        self.assertTrue({21,22,23,29,30,31,37,38,39} <= self.marked())
 
     def test_seeded_rounds_and_last_move(self):
         g = self.game

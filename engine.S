@@ -18,15 +18,42 @@
     .equ ICE_N,   768
     .equ FRUIT_N, 772
     .equ CHOC_N,  776
-    .equ TOTAL,   780
-    .equ STARS,   820
-    .equ STAR2,   824
-    .equ STAR3,   828
-    .equ TOOLS,   832
-    .equ ACTION,  836
-    .equ BONUS_N, 840
-    .equ GREW,    844
-    .equ TURN,    848
+    .equ CAGE_N,  780
+    .equ KEY_N,   784
+    .equ BOMB_N,  788
+    .equ TOTAL,   792
+    .equ STARS,   844
+    .equ STAR2,   848
+    .equ STAR3,   852
+    .equ TOOLS,   856
+    .equ ACTION,  860
+    .equ BONUS_N, 864
+    .equ GREW,    868
+    .equ TURN,    872
+    .equ ORDER,   876
+    .equ TRACK,   880
+    .equ INLET,   884
+    .equ OUTLET,  888
+    .equ PAID,    892
+    .equ EXPIRED, 896
+    .equ STAGES,  900
+    .equ MODE,    904
+    .equ R_PAIRS, 908
+    .equ R_POP,   912
+    .equ R_CHAIN, 916
+    .equ RECORDED,920
+    /* Indexed bytes at Game + 768 and Game + 1024. */
+    .equ ITEM,    156
+    .equ FENCE,   212
+    .equ BELT,     12
+    .equ SOURCE,   68
+    .equ DELAY,   124
+    .equ ECHO,    180
+    .equ CAGE,      6
+    .equ CHEST,     7
+    .equ GATE,      8
+    .equ MACHINE,   9
+    .equ SHIFT,    10
     .equ BONUS,     8
     .equ GROW,      9
     .equ MARK,     56
@@ -101,14 +128,14 @@
 
     .global sr_start
     routine sr_start
-    /* Clamp to levels 1..30. Clear the entire caller-owned state. */
-    movi a5, 30
+    /* Clamp to levels 1..100. Clear the entire caller-owned state. */
+    movi a5, 100
     movi a6, 1
     max a3, a3, a6
     min a3, a3, a5
     movi a5, 0
     mov a7, a2
-    movi a8, 213
+    movi a8, 315
 .Lzero:
     s32i a5, a7, 0
     addi a7, a7, 4
@@ -136,6 +163,8 @@
     s32i a4, a2, STAR2
     l32i a4, a3, 16
     s32i a4, a2, STAR3
+    l8ui a4, a3, 20
+    s32i a4, a2, ORDER
     addi a3, a3, 20
     addi a4, a3, 4
 .Lorders:
@@ -167,10 +196,17 @@
     movi a8, FRUIT
     movi a7, 'v'
     beq a6, a7, .Lfruit
-    movi a7, 'J'
+    movi a7, 'j'
     movi a8, 1
-    bne a6, a7, .Llayer
+    beq a6, a7, .Llayer
+    movi a7, 'J'
     movi a8, 2
+    beq a6, a7, .Llayer
+    mov a10, a2
+    mov a11, a4
+    mov a12, a6
+    call8 sr_feature
+    j .Lnext_terrain
 .Llayer:
     s8i a8, a4, JELLY
     l32i a7, a2, LEFT
@@ -199,7 +235,7 @@
     addi a4, a4, 1
     bltu a4, a5, .Lterrain
     mov a3, a2
-    addi a4, a2, 40
+    addi a4, a2, 52
 .Ltotals:
     l32i a5, a3, LEFT
     s32i a5, a3, TOTAL
@@ -208,6 +244,90 @@
     mov a10, a2
     call8 sr_deal
     phase MIX, 440
+    retw
+
+    /* A3 points at the indexed +512 bank, a4 holds the layout symbol. */
+    routine sr_feature
+    addmi a5, a3, 256
+    addmi a6, a3, 512
+    sub a7, a3, a2
+    addmi a7, a7, -512
+    addi a7, a7, 1
+    movi a8, 'p'
+    bne a4, a8, .Loutlet
+    s32i a7, a2, INLET
+    retw
+.Loutlet:
+    movi a8, 'q'
+    bne a4, a8, .Lwall
+    s32i a7, a2, OUTLET
+    retw
+.Lwall:
+    movi a8, '|'
+    movi a9, 1
+    beq a4, a8, .Lwall_set
+    movi a8, '-'
+    movi a9, 2
+    bne a4, a8, .Lkey
+.Lwall_set:
+    s8i a9, a5, FENCE
+    retw
+.Lkey:
+    movi a8, 'k'
+    bne a4, a8, .Lbomb
+    movi a9, 1
+    s8i a9, a5, ITEM
+    l32i a8, a2, KEY_N
+    addi a8, a8, 1
+    s32i a8, a2, KEY_N
+    retw
+.Lbomb:
+    movi a8, 'x'
+    bne a4, a8, .Lcage
+    movi a9, 11
+    s8i a9, a5, ITEM
+    l32i a8, a2, BOMB_N
+    addi a8, a8, 1
+    s32i a8, a2, BOMB_N
+    retw
+.Lcage:
+    movi a8, 'a'
+    bne a4, a8, .Lchest
+    movi a9, CAGE
+    l32i a8, a2, CAGE_N
+    addi a8, a8, 1
+    s32i a8, a2, CAGE_N
+    j .Lsolid
+.Lchest:
+    movi a8, 't'
+    movi a9, CHEST
+    beq a4, a8, .Lsolid
+    movi a8, 'u'
+    movi a9, GATE
+    beq a4, a8, .Lsolid
+    movi a8, 'g'
+    movi a9, MACHINE
+    bne a4, a8, .Lconveyor
+.Lsolid:
+    s8i a9, a3, KIND
+    retw
+.Lconveyor:
+    movi a8, 'b'
+    bne a4, a8, .Lfeature_done
+    s32i a7, a2, TRACK
+    /* Clockwise 3x2 loop. The lower edge runs right to left. */
+    addi a8, a7, 1
+    s8i a8, a6, BELT
+    addi a8, a7, 2
+    s8i a8, a6, BELT+1
+    addi a8, a7, 10
+    s8i a8, a6, BELT+2
+    addi a8, a7, 9
+    s8i a8, a6, BELT+10
+    addi a8, a7, 8
+    s8i a8, a6, BELT+9
+    s8i a7, a6, BELT+8
+.Lfeature_done:
     retw
 
     /* Reject triples as we deal. A dead board costs no moves. */
@@ -223,9 +343,11 @@
     movi a10, 0
     addmi a9, a7, 512
     l8ui a11, a9, KIND
+    beqi a11, CAGE, .Lpick_setup
     bnez a11, .Lplace
     l8ui a11, a7, POWER
     beqi a11, PRISM, .Lplace
+.Lpick_setup:
     extui a8, a5, 0, 3
     addi a9, a7, -16
 .Lpick:
@@ -265,6 +387,31 @@
     beqz a10, .Lredeal
     retw
 
+    /* No matching or swapping across a wall. An edge belongs to the
+       cell on its left (bit 0) or above it (bit 1). */
+    .macro fence_stop base, stride, tmp, label
+    addmi \tmp, \base, 768
+    l8ui \tmp, \tmp, FENCE
+    beqz \tmp, 8f
+    beqi \stride, 1, 7f
+    srli \tmp, \tmp, 1
+7:
+    extui \tmp, \tmp, 0, 1
+    bnez \tmp, \label
+8:
+    .endm
+
+    .macro box_stop corner, t1, t2, label
+    addmi \t1, \corner, 768
+    l8ui \t2, \t1, FENCE
+    bnez \t2, \label
+    l8ui \t2, \t1, FENCE+1
+    bgei \t2, 2, \label
+    l8ui \t2, \t1, FENCE+8
+    extui \t2, \t2, 0, 1
+    bnez \t2, \label
+    .endm
+
     /* Look for a run through one tile in either axis. Count at most two
        neighbours per side and stop at row/column boundaries. */
     routine sr_at
@@ -281,6 +428,7 @@
 .Lback:
     beqz a6, .Lforward_start
     sub a11, a11, a8
+    fence_stop a11, a8, a12, .Lforward_start
     l8ui a12, a11, 0
     bne a12, a5, .Lforward_start
     addi a9, a9, 1
@@ -291,6 +439,7 @@
     mov a11, a4
 .Lforward:
     beqz a10, .Lother
+    fence_stop a11, a8, a12, .Lother
     add a11, a11, a8
     l8ui a12, a11, 0
     bne a12, a5, .Lother
@@ -314,7 +463,16 @@
     bne a11, a5, 1f
     addi a10, a4, \dy
     l8ui a11, a10, 0
-    beq a11, a5, .Lyes
+    bne a11, a5, 1f
+    mov a10, a4
+    .if \dx < 0
+    addi a10, a10, -1
+    .endif
+    .if \dy < 0
+    addi a10, a10, -8
+    .endif
+    box_stop a10, a11, a12, 1f
+    j .Lyes
 1:
     .endm
 .Lcheck_boxes:
@@ -352,6 +510,8 @@
     l8ui a8, a8, KIND
     or a7, a7, a8
     bnez a7, .Lsame
+    sub a8, a4, a3
+    fence_stop a5, a8, a9, .Lsame
     l8ui a7, a5, POWER
     l8ui a8, a6, POWER
     max a9, a7, a8
@@ -383,36 +543,98 @@
     movi a2, 0
     retw
 
+    /* Rank playable swaps by their local goals. Distance penalties would
+       bias the upper left, so use scan order only to break equal scores. */
+    .macro nearby n
+    l8ui a10, a6, KIND+\n
+    blti a10, FROST, 1f
+    bgei a10, CHEST, 1f
+    addi a5, a5, 4
+1:
+    .endm
+    routine sr_weight
+    add a4, a2, a3
+    movi a5, 1
+    addmi a6, a4, 512
+    l8ui a7, a6, JELLY
+    beqz a7, .Litem_weight
+    addi a5, a5, 8
+.Litem_weight:
+    addmi a7, a4, 768
+    l8ui a7, a7, ITEM
+    beqz a7, .Lspecial_weight
+    addi a5, a5, 36
+    sub a5, a5, a7
+.Lspecial_weight:
+    l8ui a7, a4, POWER
+    beqz a7, .Lcolor_weight
+    addi a5, a5, 12
+.Lcolor_weight:
+    l8ui a7, a4, 0
+    slli a7, a7, 2
+    add a7, a2, a7
+    l32i a7, a7, LEFT
+    beqz a7, .Ltouching
+    addi a5, a5, 5
+.Ltouching:
+    extui a7, a3, 0, 3
+    beqz a7, .Lwr
+    nearby -1
+.Lwr:
+    beqi a7, 7, .Lwu
+    nearby 1
+.Lwu:
+    blti a3, 8, .Lwd
+    nearby -8
+.Lwd:
+    movi a7, 48
+    bge a3, a7, .Lweight_done
+    nearby 8
+.Lweight_done:
+    mov a2, a5
+    retw
+
     routine sr_hint
     movi a3, 0
-    movi a5, 48
-    movi a6, 56
+    movi a5, 0
+    movi a6, 1
 .Lseek:
+    beqi a6, 8, .Ldown
     extui a7, a3, 0, 3
-    beqi a7, 7, .Ldown
-    addi a4, a3, 1
-    mov a10, a2
-    mov a11, a3
-    mov a12, a4
-    call8 sr_try
-    bnez a10, .Lfound
+    beqi a7, 7, .Lseek_next
+    j .Lcandidate
 .Ldown:
-    bge a3, a5, .Lseek_next
-    addi a4, a3, 8
+    movi a7, 48
+    bge a3, a7, .Lseek_next
+.Lcandidate:
+    add a4, a3, a6
     mov a10, a2
     mov a11, a3
     mov a12, a4
     call8 sr_try
-    bnez a10, .Lfound
-.Lseek_next:
-    addi a3, a3, 1
-    blt a3, a6, .Lseek
-    movi a2, 0
-    retw
-.Lfound:
+    beqz a10, .Lseek_next
+    mov a10, a2
+    mov a11, a3
+    call8 sr_weight
+    mov a7, a10
+    mov a10, a2
+    mov a11, a4
+    call8 sr_weight
+    add a7, a7, a10
+    bge a5, a7, .Lseek_next
+    mov a5, a7
     s32i a3, a2, HINT_A
     s32i a4, a2, HINT_B
-    movi a2, 1
+.Lseek_next:
+    beqi a6, 8, .Lseek_advance
+    movi a6, 8
+    j .Lseek
+.Lseek_advance:
+    movi a6, 1
+    addi a3, a3, 1
+    movi a7, 56
+    blt a3, a7, .Lseek
+    mov a2, a5
     retw
 
     .global sr_swap
@@ -428,7 +650,11 @@
     bnei a5, 1, .Linvalid
     xor a5, a3, a4
     bgei a5, 8, .Linvalid
+    movi a5, 1
 .Ladjacent:
+    min a6, a3, a4
+    add a6, a2, a6
+    fence_stop a6, a5, a7, .Linvalid
     addmi a5, a2, 512
     add a6, a5, a3
     add a7, a5, a4
@@ -461,6 +687,12 @@
     l8ui a6, a4, POWER
     s8i a5, a4, POWER
     s8i a6, a3, POWER
+    addmi a3, a3, 768
+    addmi a4, a4, 768
+    l8ui a5, a3, ITEM
+    l8ui a6, a4, ITEM
+    s8i a5, a4, ITEM
+    s8i a6, a3, ITEM
     retw
 
     /* Accumulate shape flags for each candy. Bits 0,1,2 are horizontal,
@@ -478,6 +710,8 @@
     add a6, a6, a4
     addi a7, a7, -1
     beqz a7, .Lmeasure
+    sub a12, a6, a4
+    fence_stop a12, a4, a11, .Lmeasure
     l8ui a11, a6, 0
     beq a9, a11, .Lextend
 .Lmeasure:
@@ -526,6 +760,7 @@
     bne a5, a6, .Lnext_box
     l8ui a6, a3, 9
     bne a5, a6, .Lnext_box
+    box_stop a3, a10, a11, .Lnext_box
     addmi a8, a3, 256
     corner 0
     corner 1
@@ -541,6 +776,17 @@
     .macro enqueue delta, mask
     addi a12, a8, \delta
     add a13, a2, a12
+    .if \delta < 0
+    mov a14, a13
+    .else
+    mov a14, a9
+    .endif
+    .if \mask == 5
+    movi a15, 1
+    .else
+    movi a15, 8
+    .endif
+    fence_stop a14, a15, a14, 1f
     l8ui a14, a13, MARK
     bnez a14, 1f
     l8ui a14, a13, 0
@@ -602,6 +848,12 @@
     max a6, a6, a13
     /* Do not replace an existing special. Prefer the moved candy, then
        an intersection, then the first ordinary member of the match. */
+    addmi a14, a9, 512
+    l8ui a14, a14, KIND
+    bnez a14, .Lneighbors
+    addmi a14, a9, 768
+    l8ui a14, a14, ITEM
+    bnez a14, .Lneighbors
     l8ui a14, a9, POWER
     bnez a14, .Lneighbors
     l32i a14, a2, PHASE
@@ -726,6 +978,13 @@
     l8ui a13, a14, KIND
     beqi a13, GAP, .Lskip_target
     beqi a13, FRUIT, .Lskip_target
+    bgei a13, CHEST, .Lskip_target
+    addmi a15, a11, 768
+    l8ui a15, a15, ITEM
+    beqz a15, .Lfin_ground
+    addi a12, a12, 48
+    j .Lurgent
+.Lfin_ground:
     bnez a13, .Lurgent
     l8ui a13, a14, JELLY
     bnez a13, .Lurgent
@@ -907,6 +1166,14 @@
     l8ui a9, a8, FIRED
     bnez a9, .Lskip_power
     s8i a7, a8, FIRED
+    /* Record cause before effect. Cap the visible sequence on big boards. */
+    l32i a9, a2, STAGES
+    addmi a8, a6, 1024
+    s8i a9, a8, DELAY
+    bgei a9, 5, .Ltiming_set
+    addi a9, a9, 1
+    s32i a9, a2, STAGES
+.Ltiming_set:
     movi a4, 1
     mov a10, a2
     mov a11, a3
@@ -945,6 +1212,7 @@
     movi a3, 0
     s32i a3, a2, SPECIAL
     s32i a3, a2, COMBO
+    s32i a3, a2, STAGES
     mov a4, a2
     addi a5, a2, 56
 .Lunmark:
@@ -956,6 +1224,8 @@
     s32i a3, a6, SHAPE
     addmi a6, a4, 512
     s32i a3, a6, HIT
+    addmi a6, a4, 1024
+    s32i a3, a6, DELAY
     addi a4, a4, 4
     bltu a4, a5, .Lunmark
     retw
@@ -1014,7 +1284,36 @@
     call8 sr_squares
     mov a10, a2
     call8 sr_groups
+    /* The second impulse arrives after refill. New powers formed during
+       this wave still receive their normal protection from collateral hits. */
+    movi a3, 0
+    movi a4, 56
+.Laftershock:
+    add a5, a2, a3
+    addmi a5, a5, 1024
+    l8ui a6, a5, ECHO
+    movi a7, 0
+    s8i a7, a5, ECHO
+    bnei a6, 1, .Lnext_echo
+    movi a7, 2
+    s8i a7, a5, ECHO
+    movi a12, NOVA
+    s32i a12, a2, SPECIAL
+    mov a10, a2
+    mov a11, a3
+    call8 sr_area
+.Lnext_echo:
+    addi a3, a3, 1
+    blt a3, a4, .Laftershock
 .Lresolve:
+    l32i a4, a2, COMBO
+    beqz a4, .Lprocess
+    l32i a5, a2, R_PAIRS
+    addi a5, a5, 1
+    s32i a5, a2, R_PAIRS
+    movi a5, 1
+    s32i a5, a2, STAGES
+.Lprocess:
     mov a10, a2
     call8 sr_chain
     mov a10, a2
@@ -1022,12 +1321,17 @@
     addi a5, a2, 56
     mov a3, a2
     movi a4, 0
-    movi a6, 0
+    l32i a6, a2, SPECIAL
     movi a7, 0
 .Lcount:
     addmi a9, a3, 256
     l8ui a8, a9, FIRED
     max a6, a6, a8
+    bnei a8, NOVA, .Lno_echo
+    addmi a10, a3, 1024
+    movi a11, 1
+    s8i a11, a10, ECHO
+.Lno_echo:
     l8ui a8, a9, BORN
     beqz a8, .Lcount_clear
     /* A piece made this wave cannot be destroyed in the same wave. */
@@ -1044,6 +1348,9 @@
 .Lcue:
     s32i a6, a2, SPECIAL
     s32i a4, a2, CLEARED
+    l32i a5, a2, R_POP
+    add a5, a5, a4
+    s32i a5, a2, R_POP
     mov a2, a4
     retw
 
@@ -1076,6 +1383,17 @@
     addmi a5, a4, 512
     l8ui a6, a5, KIND
     beqz a6, .Lordinary
+    bgei a6, CHEST, .Lignore_cell
+    bnei a6, CAGE, .Lfixed
+    l8ui a10, a4, MARK
+    beqz a10, .Lobjective_next
+    s8i a7, a5, KIND
+    s8i a6, a5, HIT
+    l32i a10, a2, CAGE_N
+    addi a10, a10, -1
+    s32i a10, a2, CAGE_N
+    j .Lordinary
+.Lfixed:
     beqi a6, GAP, .Lignore_cell
     beqi a6, FRUIT, .Lcheck_exit
     l8ui a10, a4, MARK
@@ -1136,6 +1454,24 @@
     addmi a10, a4, 256
     l8ui a10, a10, BORN
     bnez a10, .Lobjective_next
+    addmi a10, a4, 768
+    l8ui a11, a10, ITEM
+    beqz a11, .Lcolor_progress
+    s8i a7, a10, ITEM
+    bnei a11, 1, .Ldisarm
+    movi a11, 10
+    s8i a11, a5, HIT
+    l32i a11, a2, KEY_N
+    addi a11, a11, -1
+    s32i a11, a2, KEY_N
+    j .Lcolor_progress
+.Ldisarm:
+    movi a11, 11
+    s8i a11, a5, HIT
+    l32i a11, a2, BOMB_N
+    addi a11, a11, -1
+    s32i a11, a2, BOMB_N
+.Lcolor_progress:
     l8ui a10, a4, 0
     beqz a10, .Lpeel
     slli a10, a10, 2
@@ -1159,12 +1495,128 @@
     bge a3, a9, .Lobjective_done
     j .Lobjective
 .Lobjective_done:
+    /* Chests and gates unlock together after every collection in a wave. */
+    l32i a3, a2, KEY_N
+    l32i a4, a2, ORDER
+    slli a4, a4, 2
+    add a4, a4, a2
+    l32i a4, a4, LEFT
+    mov a5, a2
+    addi a6, a2, 56
+.Llocks:
+    addmi a9, a5, 512
+    l8ui a10, a9, KIND
+    bnei a10, CHEST, .Lgate
+    beqz a3, .Lopen
+    j .Lnext_lock
+.Lgate:
+    bnei a10, GATE, .Lnext_lock
+    bnez a4, .Lnext_lock
+.Lopen:
+    s8i a10, a9, HIT
+    s8i a7, a9, KIND
+    s8i a8, a5, MARK
+.Lnext_lock:
+    addi a5, a5, 1
+    bltu a5, a6, .Llocks
+    retw
+
+    /* Feed an empty portal exit or a pocket directly beneath an obstacle
+       before vertical packing. Only take live candies, never move fruit
+       off its exit lane. The origin map survives the rest of compaction. */
+    routine sr_slides
+    movi a3, 56
+.Lorigins:
+    add a4, a2, a3
+    addmi a4, a4, 1024
+    s8i a3, a4, SOURCE-1
+    addi a3, a3, -1
+    bnez a3, .Lorigins
+    movi a3, 55
+.Lslope:
+    add a4, a2, a3
+    l8ui a5, a4, MARK
+    beqz a5, .Lslide_next
+    addmi a5, a4, 512
+    l8ui a5, a5, KIND
+    bnez a5, .Lslide_next
+    l32i a5, a2, OUTLET
+    addi a6, a3, 1
+    bne a5, a6, .Ldiagonal
+    l32i a5, a2, INLET
+    beqz a5, .Lslide_next
+    addi a5, a5, -1
+    j .Lfeed
+.Ldiagonal:
+    addmi a5, a4, 512
+    l8ui a5, a5, KIND-8
+    blti a5, FROST, .Lslide_next
+    beqi a5, FRUIT, .Lslide_next
+    extui a6, a3, 0, 3
+    beqz a6, .Lfrom_right
+    addi a5, a3, -9
+    addi a7, a4, -9
+    l8ui a8, a7, MARK
+    bnez a8, .Lfrom_right
+    addmi a8, a7, 512
+    l8ui a8, a8, KIND
+    bnez a8, .Lfrom_right
+    addmi a8, a7, 768
+    l8ui a9, a8, FENCE
+    bnez a9, .Lfrom_right
+    l8ui a9, a8, FENCE+8
+    beqz a9, .Lfeed
+.Lfrom_right:
+    beqi a6, 7, .Lslide_next
+    addi a5, a3, -7
+    addmi a8, a4, 768
+    l8ui a9, a8, FENCE-7
+    bnez a9, .Lslide_next
+    l8ui a9, a8, FENCE-8
+    bnez a9, .Lslide_next
+    l8ui a9, a8, FENCE
+    bnez a9, .Lslide_next
+.Lfeed:
+    add a6, a2, a5
+    l8ui a7, a6, MARK
+    bnez a7, .Lslide_next
+    addmi a7, a6, 512
+    l8ui a7, a7, KIND
+    bnez a7, .Lslide_next
+    l8ui a7, a6, 0
+    s8i a7, a4, 0
+    l8ui a7, a6, POWER
+    s8i a7, a4, POWER
+    movi a7, 0
+    movi a8, 1
+    s8i a7, a4, MARK
+    s8i a8, a6, MARK
+    addmi a8, a6, 256
+    addmi a9, a4, 256
+    l8ui a10, a8, BORN
+    s8i a10, a9, BORN
+    s8i a7, a8, BORN
+    addmi a8, a8, 512
+    addmi a9, a9, 512
+    l8ui a10, a8, ITEM
+    s8i a10, a9, ITEM
+    s8i a7, a8, ITEM
+    addmi a9, a9, 256
+    addi a5, a5, 1
+    s8i a5, a9, SOURCE
+.Lslide_next:
+    addi a3, a3, -1
+    blti a3, 8, .Lslide_done
+    j .Lslope
+.Lslide_done:
     retw
 
     /* Sink each column in segments separated by solid blockers. A gap is
        skipped by both cursors, while a fruit travels like a normal candy.
        a5 write index, a6 read index, a7 largest fall, a8 column. */
     routine sr_gravity
+    mov a10, a2
+    call8 sr_slides
     l32i a3, a2, RNG
     l32i a4, a2, COLORS
     movi a7, 0
@@ -1181,6 +1633,14 @@
 .Lsink:
     bltz a6, .Lflush
     add a9, a2, a6
+    /* A horizontal fence ends a segment below the fenced cell. */
+    addmi a10, a9, 768
+    l8ui a10, a10, FENCE
+    blti a10, 2, .Lread_slot
+    beq a5, a6, .Lread_slot
+    movi a15, 1
+    j .Lflush_wall
+.Lread_slot:
     addmi a10, a9, 512
     l8ui a10, a10, KIND
     beqi a10, GAP, .Labove
@@ -1209,8 +1669,18 @@
 .Lmove_tile:
     s8i a13, a11, POWER
     s8i a12, a11, 0
-    sub a12, a5, a6
-    srli a12, a12, 3
+    addmi a12, a9, 768
+    addmi a13, a11, 768
+    l8ui a14, a12, ITEM
+    s8i a14, a13, ITEM
+    addmi a12, a12, 256
+    addmi a13, a13, 256
+    l8ui a14, a12, SOURCE
+    s8i a14, a13, SOURCE
+    addi a14, a14, -1
+    srli a14, a14, 3
+    srli a12, a5, 3
+    sub a12, a12, a14
     s8i a12, a11, DROP
     max a7, a7, a12
     addi a5, a5, -8
@@ -1218,6 +1688,8 @@
     addi a6, a6, -8
     j .Lsink
 .Lflush:
+    movi a15, 0
+.Lflush_wall:
     sub a10, a5, a6
     srli a10, a10, 3
 .Lfill:
@@ -1230,6 +1702,10 @@
     movi a13, 0
     s8i a13, a11, KIND
     s8i a13, a9, POWER
+    addmi a11, a9, 768
+    s8i a13, a11, ITEM
+    addmi a11, a11, 256
+    s8i a13, a11, SOURCE
     s8i a12, a9, 0
     s8i a10, a9, DROP
     max a7, a7, a10
@@ -1237,6 +1713,9 @@
     addi a5, a5, -8
     j .Lfill
 .Lend_segment:
+    beqz a15, .Lsolid_end
+    j .Lsink
+.Lsolid_end:
     bltz a6, .Lnext_col
     addi a5, a6, -8
     j .Labove
@@ -1246,7 +1725,7 @@
     j .Lcompact
 .Lfilled:
     s32i a3, a2, RNG
-    phase FALL, 175
+    phase FALL, 230
     movi a9, 32
     mull a7, a7, a9
     add a8, a8, a7
@@ -1299,6 +1778,7 @@
     l8ui a7, a7, KIND
     beqi a7, GAP, .Lbad_tool
     beqi a7, FRUIT, .Lbad_tool
+    bgei a7, CHEST, .Lbad_tool
     addi a6, a6, -1
     s32i a6, a2, TOOLS
     s32i a3, a2, ACTION
@@ -1324,6 +1804,12 @@
     .macro near_choc offset
     l8ui a11, a8, KIND+\offset
     beqi a11, CHOC, .Lgrow_here
+    movi a12, MACHINE
+    bne a11, a12, 1f
+    l32i a12, a2, MOVES
+    extui a12, a12, 0, 1
+    beqz a12, .Lgrow_here
+1:
     .endm
 
     routine sr_grow
@@ -1346,6 +1832,12 @@
     l8ui a9, a8, JELLY
     bnez a9, .Lgrow_skip
     l8ui a9, a7, POWER
+    bnez a9, .Lgrow_skip
+    addmi a9, a7, 768
+    l8ui a9, a9, ITEM
+    bnez a9, .Lgrow_skip
+    addmi a9, a7, 1024
+    l8ui a9, a9, BELT
     bnez a9, .Lgrow_skip
     extui a9, a6, 0, 3
     beqz a9, .Lgrow_right
@@ -1422,6 +1914,76 @@
     phase BONUS, 940
     retw
 
+    /* All conveyor loops advance simultaneously. Source indices keep the
+       animation tied to the exact permutation, even with two loops. */
+    routine sr_rotate
+    mov a3, a2
+    addi a4, a2, 56
+    movi a5, 0
+.Lsnapshot:
+    addmi a6, a3, 256
+    addmi a7, a3, 768
+    addmi a8, a3, 1024
+    s8i a5, a8, SOURCE
+    l8ui a9, a3, 0
+    s8i a9, a6, SHAPE
+    l8ui a9, a3, POWER
+    s8i a9, a6, BORN
+    l8ui a9, a7, ITEM
+    s8i a9, a6, TARGET
+    addi a3, a3, 1
+    bltu a3, a4, .Lsnapshot
+    mov a3, a2
+.Lrotate:
+    addmi a6, a3, 1024
+    l8ui a7, a6, BELT
+    beqz a7, .Lrotate_next
+    addi a7, a7, -1
+    add a7, a2, a7
+    addmi a8, a7, 1024
+    sub a9, a3, a2
+    addi a9, a9, 1
+    s8i a9, a8, SOURCE
+    addmi a6, a3, 256
+    l8ui a9, a6, SHAPE
+    s8i a9, a7, 0
+    l8ui a9, a6, BORN
+    s8i a9, a7, POWER
+    addmi a8, a7, 768
+    l8ui a9, a6, TARGET
+    s8i a9, a8, ITEM
+.Lrotate_next:
+    addi a3, a3, 1
+    bltu a3, a4, .Lrotate
+    mov a10, a2
+    call8 sr_reset_wave
+    phase SHIFT, 350
+    retw
+
+    /* A cascade or a belt match on the last tick can save a bomb. */
+    routine sr_tick
+    movi a3, 0
+    s32i a3, a2, PAID
+    movi a4, 56
+    addmi a5, a2, 768
+.Ltick:
+    l8ui a6, a5, ITEM
+    blti a6, 2, .Ltick_next
+    beqi a6, 2, .Ltimeout
+    addi a6, a6, -1
+    s8i a6, a5, ITEM
+.Ltick_next:
+    addi a3, a3, 1
+    addi a5, a5, 1
+    blt a3, a4, .Ltick
+    movi a2, 0
+    retw
+.Ltimeout:
+    addi a3, a3, 1
+    s32i a3, a2, EXPIRED
+    movi a2, 1
+    retw
+
     .global sr_step
     routine sr_step
     l32i a3, a2, PHASE
@@ -1429,6 +1991,7 @@
     beqi a3, REJECT, .Lreverse
     beqi a3, CLEAR, .Lcleared
     beqi a3, FALL, .Llanded
+    beqi a3, SHIFT, .Llanded
     beqi a3, MIX, .Lready
     movi a4, GROW
     beq a3, a4, .Lready
@@ -1442,6 +2005,7 @@
     s32i a3, a2, ACTION
     s32i a3, a2, GREW
     s32i a3, a2, TURN
+    s32i a3, a2, PAID
     phase READY, 0
     retw
 .Lcleared:
@@ -1477,6 +2041,8 @@
     retw
 .Lspend:
     bnez a3, .Lnew_chain
+    movi a4, 1
+    s32i a4, a2, PAID
     l32i a4, a2, MOVES
     addi a4, a4, -1
     s32i a4, a2, MOVES
@@ -1492,6 +2058,9 @@
     l32i a4, a2, CHAIN
     addi a4, a4, 1
     s32i a4, a2, CHAIN
+    l32i a5, a2, R_CHAIN
+    max a5, a5, a4
+    s32i a5, a2, R_CHAIN
     movi a5, 5
     min a4, a4, a5
     movi a5, 10
@@ -1511,17 +2080,49 @@
     beqz a9, .Ltimed
     movi a8, 760
 .Ltimed:
+    /* Give later links in the chain time to fire and slow large combos. */
+    l32i a9, a2, STAGES
+    movi a10, 88
+    mull a9, a9, a10
+    add a8, a8, a9
+    l32i a9, a2, CLEARED
+    blti a9, 32, .Lset_clear
+    addmi a8, a8, 256
+.Lset_clear:
     s32i a8, a2, DURATION
 .Lscored:
+    l32i a9, a2, CHAIN
+    blti a9, 3, .Lscore_done
+    bgei a9, 6, .Lscore_done
+    l32i a9, a2, DURATION
+    movi a8, 710
+    max a8, a8, a9
+    s32i a8, a2, DURATION
+.Lscore_done:
     retw
 .Lsettled:
+    l32i a3, a2, PAID
+    beqz a3, .Lgoals
+    bnei a3, 1, .Lcountdown
+    l32i a4, a2, TRACK
+    beqz a4, .Lcountdown
+    movi a3, 2
+    s32i a3, a2, PAID
+    mov a10, a2
+    call8 sr_rotate
+    retw
+.Lcountdown:
+    mov a10, a2
+    call8 sr_tick
+    bnez a10, .Llost
+.Lgoals:
     /* Check victory only after the entire cascade, including the final
        move. On objective levels GOAL is zero and every counter must clear. */
     l32i a3, a2, SCORE
     l32i a4, a2, GOAL
     bltu a3, a4, .Lcontinue
     mov a4, a2
-    addi a5, a2, 40
+    addi a5, a2, 52
 .Lremaining:
     l32i a6, a4, LEFT
     bnez a6, .Lcontinue
