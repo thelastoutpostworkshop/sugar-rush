@@ -2172,3 +2172,5 @@
 .Llost:
     phase LOST, 0
     retw
+
+#include "progress_rules.h"
