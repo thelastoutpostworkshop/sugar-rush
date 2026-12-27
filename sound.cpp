@@ -40,7 +40,7 @@ struct Layer {
 };
 
 struct Mixer {
-  Layer layers[12] = {};
+  Layer layers[16] = {};  // Two six-layer powers plus a material impact
   uint32_t noise = 0x7da350e9;
   float hiss = 0;
 
@@ -95,7 +95,43 @@ struct Mixer {
     }
   }
 
-  void trigger(Fx fx, int depth) {
+  // A hit shares an event with the matching candies. Give the candy burst
+  // a head start and leave room for the tails of a two-power combo.
+  void impact(Fx fx, int delayMs, int divisor) {
+    const int t = delayMs;
+    switch (fx) {
+      case Fx::Jelly:  // Liquid snap and two shrinking bubbles.
+        add(t, 88, 380, 1270, 2950/divisor);
+        add(t+28, 57, 995, 1800, 1800/divisor);
+        add(t+61, 87, 630, 2410, 2090/divisor);
+        break;
+      case Fx::Frost:  // Brittle crack and glancing ice splinters.
+        add(t, 107, 0, 0, 3850/divisor, 1);
+        add(t, 75, 2470, 1070, 2320/divisor, 1);
+        add(t+34, 142, 2840, 2510, 1520/divisor);
+        add(t+65, 121, 1710, 1540, 1550/divisor);
+        break;
+      case Fx::Thick:
+        add(t, 103, 1360, 340, 2700/divisor, 1);
+        add(t+3, 72, 0, 0, 2840/divisor, 1);
+        add(t+53, 120, 0, 0, 3520/divisor, 1);
+        add(t+54, 101, 1880, 810, 1810/divisor);
+        break;
+      case Fx::Choc:
+        add(t, 88, 565, 177, 3080/divisor);
+        add(t+1, 97, 0, 0, 3050/divisor, 1);
+        add(t+44, 130, 411, 129, 2260/divisor);
+        break;
+      case Fx::Fruit:  // Down the chute, then a little bounce.
+        add(t, 151, 1570, 457, 2070/divisor, 8);
+        add(t+85, 124, 480, 2190, 3190/divisor);
+        add(t+132, 132, 1740, 2930, 1600/divisor);
+        break;
+      default: break;
+    }
+  }
+
+  void trigger(Fx fx, int depth, unsigned hit = 0) {
     const int pitch = 390 + 80 * depth;
     switch (fx) {
       case Fx::Tap:
@@ -161,7 +197,43 @@ struct Mixer {
         power(pair.second, pair.delayMs, true);
         break;
       }
+      case Fx::Jelly:
+      case Fx::Frost:
+      case Fx::Thick:
+      case Fx::Choc:
+      case Fx::Fruit:
+        impact(fx,0,1);
+        break;
+      case Fx::Bonus:  // Fast shower of sugar crystals.
+        add(0, 357, 0, 0, 2200, 40);
+        for (int i=0; i<7; ++i)
+          add(i*43, 106, 850+i*135, 1940+i*170, 2380, 3);
+        break;
+      case Fx::Grow:
+        add(0, 220, 324, 622, 2190, 48);
+        add(72, 168, 360, 164, 1670, 24);
+        add(118, 120, 0, 0, 2350, 12);
+        add(156, 108, 454, 170, 1940);
+        break;
+      case Fx::Hammer:
+        add(0, 89, 1180, 195, 3510, 1);
+        add(0, 83, 0, 0, 2810, 1);
+        add(6, 144, 390, 182, 2160, 4);
+        add(19, 143, 2490, 2410, 1260);
+        break;
+      case Fx::Switch:
+        add(0, 139, 720, 1760, 2260, 6);
+        add(26, 135, 1630, 665, 2370, 6);
+        add(63, 77, 0, 0, 1690, 8);
+        break;
+      case Fx::Shuffle:
+        for (int i=0; i<4; ++i) {
+          add(i*66, 142, 0, 0, 2700, 14);
+          add(i*66+14, 147, 498+180*i, 280+282*i, 2140);
+        }
+        break;
     }
+    if (hit >= 1 && hit <= 5) impact(Fx(unsigned(Fx::Jelly)+hit-1),84,2);
   }
 
   bool render(int16_t* stereo, bool stop) {
@@ -214,7 +286,7 @@ void worker(void*) {
     bool stop = false;
     if (xTaskNotifyWait(0, UINT32_MAX, &event, busy ? 0 : portMAX_DELAY)) {
       if (!event) stop = true;
-      else mixer.trigger(Fx(event & 255), int(event >> 8));
+      else mixer.trigger(Fx(event & 255), int((event >> 8) & 255), event >> 16);
     }
     busy = mixer.render(samples, stop);
     size_t sent = 0;
@@ -257,11 +329,11 @@ void mute(bool value) {
   if (muted && task) xTaskNotify(task, 0, eSetValueWithOverwrite);
 }
 
-void play(Fx fx, int strength) {
+void play(Fx fx, int strength, unsigned hit) {
   if (!task || muted) return;
   const int limit = variations(fx);
   const unsigned depth = strength < 1 ? 1 : strength > limit ? limit : strength;
-  xTaskNotify(task, (depth << 8) | unsigned(fx), eSetValueWithOverwrite);
+  xTaskNotify(task, (hit << 16) | (depth << 8) | unsigned(fx), eSetValueWithOverwrite);
 }
 
 #if SUGAR_RUSH_TESTS
@@ -272,12 +344,12 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
   // The game loop owns this scratch space. Never queue audio to the live worker.
   static Mixer probe;
   static int16_t pcm[frames * 2];
-  constexpr int cueCount = int(Fx::Combo) + pairCount;
-  uint32_t signatures[cueCount + 2 * (depths - 1)];
+  constexpr int cueCount = int(Fx::Shuffle) + pairCount;
+  uint32_t signatures[cueCount + 2 * (depths - 1) + 5];
   unsigned previews = 0, popCrossings = 0;
-  auto preview = [&](Fx fx, int strength) -> const char* {
+  auto preview = [&](Fx fx, int strength, unsigned hit = 0) -> const char* {
     probe = {};
-    probe.trigger(fx, strength);
+    probe.trigger(fx, strength, hit);
     uint32_t signature = 2166136261u;
     unsigned crossings = 0, audible = 0;
     int previous = 0;
@@ -311,13 +383,16 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
     signatures[previews++] = signature;
     return nullptr;
   };
-  for (int id = 0; id <= int(Fx::Combo); ++id) {
+  for (int id = 0; id <= int(Fx::Shuffle); ++id) {
     const Fx fx = Fx(id);
     for (int strength = 1; strength <= variations(fx); ++strength) {
       if (const char* failure = preview(fx, strength)) return failure;
       if (strength == 1 || fx == Fx::Combo) ++effects;
     }
   }
+  // Two Prisms already use twelve layers. Verify every hit remains audible.
+  for (unsigned h=1; h<=5; ++h)
+    if (const char* failure = preview(Fx::Combo,pairCount,h)) return failure;
 
   probe.trigger(Fx::Tap, 1);
   if (!probe.render(pcm, false) || probe.render(pcm, true)) return "mute failed";

@@ -3,14 +3,16 @@
 namespace Sound {
 enum class Fx {
   Tap, Swap, Reject, Pop, Special, Drop, Mix, Win, Lose,
-  Forge, Beam, Nova, Fin, Prism, Combo
+  Forge, Beam, Nova, Fin, Prism, Combo,
+  Jelly, Frost, Thick, Choc, Fruit, Bonus, Grow, Hammer, Switch, Shuffle
 };
 
 // Call from the game loop. A failed begin leaves the game playable in silence.
 bool begin();
 void mute(bool muted);
 // Pop and Special use cascade depth. Combo uses the 1-based pair ordinal.
-void play(Fx fx, int strength = 1);
+// A material hit (1..5) layers a second sound onto the same clear.
+void play(Fx fx, int strength = 1, unsigned hit = 0);
 #if SUGAR_RUSH_TESTS
 // Silent check for the serial test profile. A null result means success.
 const char* checkEffects(unsigned& effects, unsigned& peak);
