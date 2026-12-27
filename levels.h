@@ -3,6 +3,8 @@
  * then up to two orders (color ID, count). Colors 1..6 follow candies.h.
  * . candy   # gap   j/J jelly layers   f/F frosting layers   c chocolate   v fruit
  * a cage   k key   t chest   p portal entrance   q exit   b belt (3x2, top left)
+ * h honey cage   r color cycle   m mystery   3/4/5 layers   s hidden creature
+ * P/Q second portal pair   z glaze   d/e/w power, bomb and blocker dispensers
  * x bomb   | fence on right   - fence below   g generator   u first order gate
  */
     .section .rodata.sr_campaign,"a"
@@ -1108,7 +1110,1107 @@ sr_campaign:
     .ascii "..-..-.."
     .ascii "...uu.q."
 
-    .if (. - sr_campaign) != (100 * 80)
+    /* Level 101 */
+    .long 21, 5, 0, 1350, 2000
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "..h....."
+    .ascii ".....h.."
+    .ascii "...h...."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 102 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 1, 14, 0, 0
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "...jj..."
+    .ascii "...jj..."
+    .ascii "..h..h.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 103 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...h...."
+    .ascii "#...h..#"
+    .ascii "...h...."
+    .ascii "....h..."
+    .ascii "#......#"
+    .ascii "........"
+
+    /* Level 104 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "....f..."
+    .ascii ".h.f..h."
+    .ascii "..h..h.."
+    .ascii "...hh..."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 105 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 4, 18, 0, 0
+    .ascii "..#..#.."
+    .ascii ".h....h."
+    .ascii "........"
+    .ascii "...hh..."
+    .ascii "........"
+    .ascii ".h....h."
+    .ascii "..#..#.."
+
+    /* Level 106 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...hh..."
+    .ascii "...hh..."
+    .ascii "........"
+    .ascii ".j....j."
+    .ascii "..j..j.."
+    .ascii "........"
+
+    /* Level 107 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..k..k.."
+    .ascii "h.h..h.h"
+    .ascii "........"
+    .ascii "...hh..."
+    .ascii "..t..t.."
+    .ascii "........"
+
+    /* Level 108 */
+    .long 26, 6, 0, 1600, 2400
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".h....h."
+    .ascii "..h..h.."
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "...hh..."
+    .ascii "........"
+
+    /* Level 109 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...JJ..."
+    .ascii "....h.h."
+    .ascii ".h.h...."
+    .ascii "..h..h.."
+    .ascii "...JJ..."
+    .ascii "........"
+
+    /* Level 110 */
+    .long 28, 5, 0, 1700, 2550
+    .byte 2, 20, 0, 0
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii ".f.hh.f."
+    .ascii "........"
+    .ascii ".f.hh.f."
+    .ascii "..h..h.."
+    .ascii "........"
+
+    /* Level 111 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 3, 22, 0, 0
+    .ascii "........"
+    .ascii "...r...."
+    .ascii "....r..."
+    .ascii "...r...."
+    .ascii "....r..."
+    .ascii "...r...."
+    .ascii "........"
+
+    /* Level 112 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "...jj..."
+    .ascii ".r....r."
+    .ascii "...jj..."
+    .ascii "..r..r.."
+    .ascii "........"
+
+    /* Level 113 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 5, 20, 0, 0
+    .ascii ".......#"
+    .ascii ".r....#."
+    .ascii "..r....."
+    .ascii "...r...."
+    .ascii "....r..."
+    .ascii ".#...r.."
+    .ascii "#.....r."
+
+    /* Level 114 */
+    .long 21, 5, 0, 1350, 2000
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...rr..."
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "...rr..."
+    .ascii "........"
+
+    /* Level 115 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".r....r."
+    .ascii "h..rr..h"
+    .ascii "........"
+    .ascii ".r....r."
+    .ascii "..h..h.."
+    .ascii "........"
+
+    /* Level 116 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii ".j.rr.j."
+    .ascii ".j....j."
+    .ascii "..r..r.."
+    .ascii "........"
+
+    /* Level 117 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 1, 16, 0, 0
+    .ascii ".r.r.r.r"
+    .ascii "........"
+    .ascii "..a..a.."
+    .ascii "........"
+    .ascii "..a..a.."
+    .ascii "........"
+    .ascii "r.r.r.r."
+
+    /* Level 118 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "r.....f."
+    .ascii ".r....f."
+    .ascii "..r...f."
+    .ascii "...r...."
+    .ascii "....r..."
+    .ascii ".....r.."
+
+    /* Level 119 */
+    .long 24, 6, 0, 1500, 2200
+    .byte 6, 20, 0, 0
+    .ascii "..r..r.."
+    .ascii ".kr..rk."
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii ".t....t."
+    .ascii "........"
+
+    /* Level 120 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 4, 24, 0, 0
+    .ascii "........"
+    .ascii ".r....r."
+    .ascii "..r..r.."
+    .ascii "...rr..."
+    .ascii "..r..r.."
+    .ascii ".r....r."
+    .ascii "........"
+
+    /* Level 121 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 122 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 1, 14, 0, 0
+    .ascii "........"
+    .ascii "...33..."
+    .ascii "........"
+    .ascii "...33..."
+    .ascii "...44..."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 123 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "4.4..4.4"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 124 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 0, 0, 0, 0
+    .ascii "...33..."
+    .ascii "...44..."
+    .ascii "...55..."
+    .ascii "........"
+    .ascii "........"
+    .ascii ".jj..jj."
+    .ascii "........"
+
+    /* Level 125 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "..4..4.."
+    .ascii "...rr..."
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "........"
+
+    /* Level 126 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "#......#"
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "..5..5.."
+    .ascii ".3....3."
+    .ascii "........"
+    .ascii "#......#"
+
+    /* Level 127 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 2, 16, 0, 0
+    .ascii "........"
+    .ascii "..5..5.."
+    .ascii "........"
+    .ascii "...33..."
+    .ascii "........"
+    .ascii "..5..5.."
+    .ascii "........"
+
+    /* Level 128 */
+    .long 29, 5, 0, 1750, 2650
+    .byte 0, 0, 0, 0
+    .ascii "..3..3.."
+    .ascii "..4..4.."
+    .ascii "........"
+    .ascii "..5..5.."
+    .ascii "........"
+    .ascii "..4..4.."
+    .ascii "..3..3.."
+
+    /* Level 129 */
+    .long 29, 5, 0, 1750, 2650
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "3......3"
+    .ascii ".5....5."
+    .ascii "..h..h.."
+    .ascii "3......3"
+    .ascii "........"
+
+    /* Level 130 */
+    .long 30, 5, 0, 1850, 2700
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".5....5."
+    .ascii "..4..4.."
+    .ascii "........"
+    .ascii "..4..4.."
+    .ascii ".5....5."
+    .ascii "........"
+
+    /* Level 131 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 2, 18, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "jj....jj"
+    .ascii "...jj..."
+
+    /* Level 132 */
+    .long 21, 5, 0, 1350, 2000
+    .byte 0, 0, 0, 0
+    .ascii "jj....jj"
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 133 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 3, 20, 0, 0
+    .ascii "...##..."
+    .ascii "........"
+    .ascii "...##..."
+    .ascii "........"
+    .ascii "...##..."
+    .ascii "........"
+    .ascii "...##..."
+
+    /* Level 134 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "......J."
+    .ascii ".r....J."
+    .ascii ".r....J."
+    .ascii ".r....J."
+    .ascii ".r....J."
+    .ascii "......J."
+    .ascii "......J."
+
+    /* Level 135 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...j...."
+    .ascii "..j....."
+    .ascii ".....j.."
+    .ascii "....j..."
+    .ascii "...j...."
+    .ascii "..j....."
+
+    /* Level 136 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 4, 20, 0, 0
+    .ascii "........"
+    .ascii ".3......"
+    .ascii "......j."
+    .ascii ".3......"
+    .ascii "......j."
+    .ascii ".3......"
+    .ascii "......j."
+
+    /* Level 137 */
+    .long 21, 5, 0, 1350, 2000
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii ".aa..aa."
+    .ascii "#......#"
+    .ascii "........"
+    .ascii "...aa..."
+    .ascii "#......#"
+
+    /* Level 138 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "..r..r.."
+    .ascii "........"
+
+    /* Level 139 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 1, 16, 0, 0
+    .ascii "...J...."
+    .ascii "....J..."
+    .ascii "...J...."
+    .ascii "....J..."
+    .ascii "...J...."
+    .ascii "....J..."
+    .ascii "...J...."
+
+    /* Level 140 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "...jj..."
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "........"
+
+    /* Level 141 */
+    .long 19, 5, 0, 1200, 1800
+    .byte 1, 18, 0, 0
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "..m..m.."
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii ".m....m."
+    .ascii "........"
+
+    /* Level 142 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...mm..."
+    .ascii ".m.jj.m."
+    .ascii "...jj..."
+    .ascii ".m....m."
+    .ascii "...mm..."
+    .ascii "........"
+
+    /* Level 143 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "m......m"
+    .ascii "..3..3.."
+    .ascii "..m..m.."
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii "..3..3.."
+    .ascii "m......m"
+
+    /* Level 144 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 2, 18, 0, 0
+    .ascii "........"
+    .ascii ".h....h."
+    .ascii ".m....m."
+    .ascii "..m..m.."
+    .ascii "..m..m.."
+    .ascii ".h....h."
+    .ascii "........"
+
+    /* Level 145 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".m.r..m."
+    .ascii "....r..."
+    .ascii ".m....m."
+    .ascii "...r...."
+    .ascii ".m..r.m."
+    .ascii "........"
+
+    /* Level 146 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii ".m.m.m.m"
+    .ascii ".k....k."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii ".t....t."
+    .ascii "m.m.m.m."
+
+    /* Level 147 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii "..#..#.."
+    .ascii ".m....m."
+    .ascii "..#..#.."
+    .ascii "...mm..."
+    .ascii "........"
+
+    /* Level 148 */
+    .long 24, 6, 0, 1500, 2200
+    .byte 5, 20, 0, 0
+    .ascii "........"
+    .ascii "m......m"
+    .ascii ".a....a."
+    .ascii "m......m"
+    .ascii ".a....a."
+    .ascii "m......m"
+    .ascii "........"
+
+    /* Level 149 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "..m..m.."
+    .ascii "..m..m.."
+    .ascii "..m..m.."
+    .ascii ".m....m."
+    .ascii "........"
+
+    /* Level 150 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 2, 18, 0, 0
+    .ascii "........"
+    .ascii "m......m"
+    .ascii "m.4..4.m"
+    .ascii "........"
+    .ascii "m.4..4.m"
+    .ascii "m......m"
+    .ascii "........"
+
+    /* Level 151 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "...zz..."
+    .ascii "...zz..."
+    .ascii "...zz..."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 152 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..j..j.."
+    .ascii "........"
+    .ascii ".z....z."
+    .ascii "........"
+    .ascii "..j..j.."
+    .ascii "........"
+
+    /* Level 153 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 1, 15, 0, 0
+    .ascii "#......#"
+    .ascii ".z......"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "......z."
+    .ascii "#......#"
+
+    /* Level 154 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "..r..r.."
+    .ascii "..z..z.."
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 155 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "...z...."
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii ".m....m."
+    .ascii "....z..."
+
+    /* Level 156 */
+    .long 27, 5, 0, 1650, 2450
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "z......z"
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+
+    /* Level 157 */
+    .long 27, 5, 0, 1650, 2450
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...z...."
+    .ascii ".a....a."
+    .ascii "#......#"
+    .ascii ".a....a."
+    .ascii "....z..."
+    .ascii "........"
+
+    /* Level 158 */
+    .long 27, 5, 0, 1650, 2450
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".b......"
+    .ascii "...z...."
+    .ascii "..m..m.."
+    .ascii "..m.zm.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 159 */
+    .long 29, 5, 0, 1750, 2650
+    .byte 4, 20, 0, 0
+    .ascii "..z....."
+    .ascii "r......r"
+    .ascii "...##..."
+    .ascii "........"
+    .ascii "...##..."
+    .ascii "r......r"
+    .ascii ".....z.."
+
+    /* Level 160 */
+    .long 30, 5, 0, 1850, 2700
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".3.JJ.3."
+    .ascii "........"
+    .ascii "...zz..."
+    .ascii "........"
+    .ascii ".3.JJ.3."
+    .ascii "........"
+
+    /* Level 161 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 2, 16, 0, 0
+    .ascii ".p....P."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii ".jj..jj."
+    .ascii ".Q....q."
+    .ascii "........"
+
+    /* Level 162 */
+    .long 21, 5, 0, 1350, 2000
+    .byte 0, 0, 0, 0
+    .ascii "...pP..."
+    .ascii "........"
+    .ascii "##....##"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "q......Q"
+
+    /* Level 163 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "p......P"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "..Q..q.."
+    .ascii "..3..3.."
+    .ascii "........"
+
+    /* Level 164 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 3, 21, 0, 0
+    .ascii "........"
+    .ascii ".pr..rP."
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii "........"
+    .ascii "...Qq..."
+    .ascii "........"
+
+    /* Level 165 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..p..P.."
+    .ascii "a......a"
+    .ascii ".a....a."
+    .ascii "........"
+    .ascii "q......Q"
+    .ascii "........"
+
+    /* Level 166 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "..p..P.."
+    .ascii "...kk..."
+    .ascii "........"
+    .ascii ".JJ..JJ."
+    .ascii "........"
+    .ascii ".t....t."
+    .ascii "..Q..q.."
+
+    /* Level 167 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "p......P"
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "..Q..q.."
+    .ascii "........"
+
+    /* Level 168 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...pP..."
+    .ascii "...z...."
+    .ascii "........"
+    .ascii "q...z..Q"
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 169 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 1, 20, 0, 0
+    .ascii "........"
+    .ascii "p.h..h.P"
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "Q......q"
+
+    /* Level 170 */
+    .long 28, 5, 0, 1700, 2550
+    .byte 0, 0, 0, 0
+    .ascii "..p..P.."
+    .ascii "........"
+    .ascii ".4....4."
+    .ascii "..J..J.."
+    .ascii ".4....4."
+    .ascii "..J..J.."
+    .ascii ".Q....q."
+
+    /* Level 171 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 4, 24, 0, 0
+    .ascii "...dd..."
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 172 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".d....d."
+    .ascii "........"
+    .ascii "..b....."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 173 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii ".d....e."
+    .ascii "........"
+    .ascii "........"
+    .ascii "...x...."
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 174 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "..d..d.."
+    .ascii "...ww..."
+    .ascii ".m....m."
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 175 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 2, 20, 0, 0
+    .ascii "d......d"
+    .ascii "........"
+    .ascii ".w....w."
+    .ascii "..a..a.."
+    .ascii "..a..a.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 176 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "...e...."
+    .ascii ".d....d."
+    .ascii "........"
+    .ascii "....x..."
+    .ascii "........"
+    .ascii ".JJ..JJ."
+    .ascii "........"
+
+    /* Level 177 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "d......d"
+    .ascii "...mm..."
+    .ascii ".b......"
+    .ascii ".....mm."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 178 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..d..d.."
+    .ascii "........"
+    .ascii "...zz..."
+    .ascii "........"
+    .ascii ".w....w."
+    .ascii "........"
+
+    /* Level 179 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 4, 20, 0, 0
+    .ascii ".d..e.d."
+    .ascii "...w...."
+    .ascii ".r....r."
+    .ascii "........"
+    .ascii ".r.x..r."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 180 */
+    .long 27, 5, 0, 1650, 2450
+    .byte 0, 0, 0, 0
+    .ascii ".d.e..d."
+    .ascii "....w..."
+    .ascii ".4....4."
+    .ascii "...x...."
+    .ascii ".4....4."
+    .ascii "..b....."
+    .ascii "........"
+
+    /* Level 181 */
+    .long 20, 5, 0, 1300, 1900
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "........"
+    .ascii "..s..s.."
+    .ascii "........"
+    .ascii "..s..s.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 182 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 1, 16, 0, 0
+    .ascii "........"
+    .ascii ".s....s."
+    .ascii "........"
+    .ascii "..s..s.."
+    .ascii "........"
+    .ascii "...ss..."
+    .ascii "........"
+
+    /* Level 183 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...ss..."
+    .ascii ".3....3."
+    .ascii "........"
+    .ascii ".s....s."
+    .ascii "..s..s.."
+    .ascii "........"
+
+    /* Level 184 */
+    .long 23, 5, 0, 1450, 2150
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "s..jj..s"
+    .ascii "........"
+    .ascii "..s..s.."
+    .ascii "...ss..."
+    .ascii "........"
+
+    /* Level 185 */
+    .long 22, 5, 0, 1400, 2050
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".h....h."
+    .ascii "..s..s.."
+    .ascii "..s..s.."
+    .ascii "..s..s.."
+    .ascii ".h....h."
+    .ascii "........"
+
+    /* Level 186 */
+    .long 24, 5, 0, 1500, 2200
+    .byte 4, 18, 0, 0
+    .ascii "........"
+    .ascii "..s..s.."
+    .ascii ".s.mm.s."
+    .ascii "........"
+    .ascii ".s.mm.s."
+    .ascii "..s..s.."
+    .ascii "........"
+
+    /* Level 187 */
+    .long 25, 5, 0, 1550, 2300
+    .byte 0, 0, 0, 0
+    .ascii ".p....P."
+    .ascii "........"
+    .ascii "........"
+    .ascii "s......s"
+    .ascii "..sQqs.."
+    .ascii "..s..s.."
+    .ascii "........"
+
+    /* Level 188 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 0, 0, 0, 0
+    .ascii "...dd..."
+    .ascii ".s....s."
+    .ascii "..4..4.."
+    .ascii ".s....s."
+    .ascii "..4..4.."
+    .ascii ".s....s."
+    .ascii "........"
+
+    /* Level 189 */
+    .long 26, 5, 0, 1600, 2400
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".k.ss.k."
+    .ascii "..s..s.."
+    .ascii "...ss..."
+    .ascii "..s..s.."
+    .ascii ".t.ss.t."
+    .ascii "........"
+
+    /* Level 190 */
+    .long 28, 5, 0, 1700, 2550
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".s....s."
+    .ascii "..s55s.."
+    .ascii "..s..s.."
+    .ascii "..s55s.."
+    .ascii ".s....s."
+    .ascii "........"
+
+    /* Level 191 */
+    .long 28, 5, 0, 2150, 3150
+    .byte 1, 12, 0, 0
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "..m..m.."
+    .ascii "........"
+
+    /* Level 192 */
+    .long 30, 5, 0, 2300, 3400
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..r..r.."
+    .ascii ".j....j."
+    .ascii "........"
+    .ascii ".j....j."
+    .ascii "..r..r.."
+    .ascii "........"
+
+    /* Level 193 */
+    .long 30, 5, 0, 2300, 3400
+    .byte 0, 0, 0, 0
+    .ascii "...dd..."
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "..3..3.."
+    .ascii "........"
+    .ascii "........"
+
+    /* Level 194 */
+    .long 32, 5, 0, 2400, 3600
+    .byte 2, 14, 0, 0
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "...jj..."
+    .ascii "........"
+
+    /* Level 195 */
+    .long 31, 5, 0, 2350, 3500
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "..a..a.."
+    .ascii ".m....m."
+    .ascii "........"
+    .ascii ".m....m."
+    .ascii "........"
+
+    /* Level 196 */
+    .long 32, 5, 0, 2400, 3600
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "........"
+    .ascii "........"
+    .ascii "........"
+    .ascii "..h..h.."
+    .ascii "........"
+
+    /* Level 197 */
+    .long 34, 5, 0, 2550, 3800
+    .byte 0, 0, 0, 0
+    .ascii "..p..P.."
+    .ascii "........"
+    .ascii ".s....s."
+    .ascii "........"
+    .ascii ".s....s."
+    .ascii "..Q..q.."
+    .ascii "........"
+
+    /* Level 198 */
+    .long 33, 5, 0, 2500, 3700
+    .byte 4, 16, 0, 0
+    .ascii "........"
+    .ascii "..d..d.."
+    .ascii "........"
+    .ascii ".b......"
+    .ascii "........"
+    .ascii ".j....j."
+    .ascii "........"
+
+    /* Level 199 */
+    .long 35, 5, 0, 2650, 3900
+    .byte 0, 0, 0, 0
+    .ascii "........"
+    .ascii "..k..k.."
+    .ascii ".3....3."
+    .ascii "........"
+    .ascii ".3....3."
+    .ascii "..t..t.."
+    .ascii "........"
+
+    /* Level 200 */
+    .long 38, 5, 0, 2850, 4200
+    .byte 0, 0, 0, 0
+    .ascii ".d....d."
+    .ascii "..m..m.."
+    .ascii "..4..4.."
+    .ascii "........"
+    .ascii "..4..4.."
+    .ascii "..m..m.."
+    .ascii "........"
+
+    .if (. - sr_campaign) != (200 * 80)
     .error "Invalid campaign layout"
     .endif
     .text
