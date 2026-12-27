@@ -43,7 +43,7 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     ui.audio = true;
     sr_start(&g,1,0x12345678);
     sr_step(&g);
-    uint32_t seen[80]{};
+    uint32_t seen[144]{};
     unsigned frames = 0;
     auto draw = [&](Page page, uint32_t now) {
         if (frames == sizeof(seen)/sizeof(seen[0])) return false;
@@ -74,7 +74,11 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     if (!draw(Page::Title,100) || !draw(Page::Play,100)) return "Volume slider redraw";
     ui.muted=true;
     if (!draw(Page::Play,100)) return "Muted volume redraw";
-    ui.volumeOpen=ui.muted=false;
+    ui.mixOpen=true;
+    ui.mixLevels[0]=35;
+    ui.mixLevels[2]=70;
+    if (!draw(Page::Play,100)) return "Mixer redraw";
+    ui.mixOpen=ui.volumeOpen=ui.muted=false;
     ui.volume=100;
     if (!draw(Page::Pause,100)) return "Pause redraw";
     if (!sr_swap(&g,g.hintA,g.hintB) || !draw(Page::Play,g.duration/2)) return "Swap redraw";
@@ -107,15 +111,15 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
             !draw(Page::Play,g.duration/2)) return "Combo redraw";
         if (g.combo==34 && !draw(Page::Play,g.duration*3/4)) return "Fin impact redraw";
     }
-    // Use actual layouts across all ten regions and the same board in
+    // Use actual layouts across all twenty regions and the same board in
     // the preview and in play. Check live counters, map medals and tools.
     ui.guideTools = true;
     if (!draw(Page::Guide,100)) return "Booster guide redraw";
-    ui.unlocked = 97;
+    ui.unlocked = 197;
     for (unsigned i=0; i<ui.unlocked-1; ++i) ui.stars[i]=1+i%3;
     for (ui.mapPage=0; ui.mapPage<Levels/10; ++ui.mapPage)
         if (!draw(Page::Map,100)) return "Level map redraw";
-    ui.mapPage=9;
+    ui.mapPage=19;
     for (unsigned level : {8u,16u,19u,36u,41u,51u,61u,71u,81u,100u,30u}) {
         sr_start(&g,level,0x01234567);
         ui.level = level;
@@ -160,6 +164,19 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     g.phase=Phase::Fall;
     sr_step(&g);
     if (g.phase!=Phase::Belt || !draw(Page::Play,165)) return "Conveyor redraw";
+    for (unsigned level : {101u,111u,121u,134u,141u,151u,161u,179u,181u,200u}) {
+        sr_start(&g,level,149);
+        ui.level=level;
+        ui.outfit=(level/10)%5;
+        ui.loadout=1+level%3;
+        ui.phaseStart=0;
+        if (!draw(Page::World,900) || !draw(Page::Intro,800)) return "Arrival or starter panel";
+        sr_step(&g);
+        if (!draw(Page::Play,420) || !draw(Page::Tutorial,840)) return "Adventure board or lesson";
+    }
+    g.phase=Phase::Lost;
+    g.moves=0;
+    if (!draw(Page::Result,500)) return "Near miss redraw";
     return nullptr;
 }
 
@@ -185,8 +202,9 @@ const char* audio(JsonObject metrics) {
     metrics["effects"] = effects;
     metrics["peak"] = peak;
     if (!failure) {
-        metrics["themes"]=10;
-        metrics["voices"]=3;
+        metrics["themes"]=20;
+        metrics["channels"]=3;
+        metrics["voices"]=5;
         metrics["volume_ramp"]=true;
     }
     return failure;

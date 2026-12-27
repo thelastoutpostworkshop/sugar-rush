@@ -35,7 +35,8 @@ inline Mask cells(std::initializer_list<unsigned> indices) {
 inline bool validTiles(const Game& g) {
     for (int i = 0; i < 56; ++i) {
         if (g.kind[i] > Generator || g.power[i] > Prism || g.tiles[i] > g.colors ||
-            g.item[i] > 11 || g.fence[i] > 3) return false;
+            g.item[i] > 13 || g.fence[i] > 3 || g.armor[i] > 5 || g.glaze[i] > 2 ||
+            g.feeder[i] > 3 || g.portals[i] > 56) return false;
         if (g.kind[i] == Cage) {
             if (!g.tiles[i] || g.item[i] || g.power[i]) return false;
         } else if (g.kind[i] != Open) {
@@ -126,7 +127,7 @@ inline bool clearState(const Game& g, Mask expected, unsigned births = 0) {
 }
 
 inline bool complete(const Game& g) {
-    if (g.score < g.goal) return false;
+    if (g.score < g.goal || g.remaining || g.bossHP || g.stage == 1) return false;
     for (auto count : g.left) if (count) return false;
     return true;
 }
@@ -137,12 +138,14 @@ inline bool counts(const Game& g) {
     unsigned cages = 0, keys = 0, bombs = 0;
     for (int i = 0; i < 56; ++i) {
         jelly += g.jelly[i];
-        frost += g.kind[i] == Thick ? 2 : g.kind[i] == Frost;
+        // A temporary obstacle (armor 1) never adds an ice objective.
+        if (g.kind[i] == Thick) frost += g.armor[i] > 2 ? g.armor[i] : 2;
+        if (g.kind[i] == Frost && !g.armor[i]) ++frost;
         fruit += g.kind[i] == Fruit;
         chocolate += g.kind[i] == Choc;
         cages += g.kind[i] == Cage;
         keys += g.item[i] == 1;
-        bombs += g.item[i] > 1;
+        bombs += g.item[i] >= 2 && g.item[i] <= 11;
     }
     return g.left[JellyGoal] == jelly && g.left[FrostGoal] == frost &&
            g.left[FruitGoal] == fruit && g.left[ChocGoal] == chocolate &&
@@ -160,8 +163,12 @@ inline const char* deals() {
         if (g.level != level || (g.colors != 5 && g.colors != 6) || !g.moves || g.moves > 80 ||
             !g.star2 || g.star2 >= g.star3 || g.boosters != 7) return "level settings";
         if (level == 1 && (g.goal != 750 || g.moves != 18 || g.colors != 5)) return "first level";
-        if ((level <= 3) != bool(g.goal) || complete(g) || !counts(g) ||
+        if ((level <= 100 && (level <= 3) != bool(g.goal)) || complete(g) || !counts(g) ||
             memcmp(g.left, g.total, sizeof g.left)) return "campaign goals";
+        if (g.quest > Rescue || g.required != g.remaining || g.gravity > 4 ||
+            g.stage != unsigned(level > 190) || g.bossHP != g.bossMax ||
+            g.bossHP != unsigned(level % 10 == 0 && level != 200)*10 ||
+            g.turns || g.continued || g.loadout || g.attack) return "adventure settings";
         if (g.phase != Phase::Mix || !g.duration || !g.rng || g.score || g.combo ||
             g.stars || g.bonus || g.action || g.expired || g.paid || g.roundCleared ||
             g.roundCombos || g.roundChain || g.recorded) return "initial state";
@@ -171,13 +178,26 @@ inline const char* deals() {
             (level >= 61 && level <= 70 && !g.left[BombGoal]) ||
             (level >= 71 && level <= 80 && !memchr(g.fence,1,56) && !memchr(g.fence,2,56)) ||
             (level >= 81 && level <= 90 && !memchr(g.kind,Generator,56)) ||
-            (level >= 91 && (!g.gateColor || !memchr(g.kind,Gate,56))))
+            (level >= 91 && level <= 100 && (!g.gateColor || !memchr(g.kind,Gate,56))) ||
+            (level >= 101 && level <= 110 && !memchr(g.honey,1,56)) ||
+            (level >= 111 && level <= 120 && !memchr(g.item,12,56)) ||
+            (level >= 121 && level <= 130 && !memchr(g.armor,3,56) &&
+             !memchr(g.armor,4,56) && !memchr(g.armor,5,56)) ||
+            (level >= 131 && level <= 140 && !g.gravity) ||
+            (level >= 141 && level <= 150 && !memchr(g.item,13,56)) ||
+            (level >= 151 && level <= 160 && g.quest != Glaze) ||
+            (level >= 171 && level <= 180 && !memchr(g.feeder,1,56)) ||
+            (level >= 181 && level <= 190 && g.quest != Rescue))
             return "chapter feature missing";
+        unsigned portals = 0;
+        for (auto exit : g.portals) portals += exit != 0;
+        if (level >= 161 && level <= 170 && portals != 2) return "dual portal deal";
         for (int i = 0; i < 56; ++i)
             if (g.marked[i] || (g.kind[i] == Open && g.drop[i] != 7) ||
-                g.power[i] || g.born[i] || g.fired[i] || g.target[i] || g.hit[i] ||
+                (g.power[i] && g.quest != MakeCombo) || g.born[i] ||
+                g.fired[i] || g.target[i] || g.hit[i] ||
                 g.jelly[i] > 2 || (g.kind[i] && g.jelly[i]) ||
-                (g.item[i] > 1 && g.item[i] != 11) || g.echo[i]) return "dirty deal";
+                (g.item[i] > 1 && g.item[i] < 11) || g.echo[i]) return "dirty deal";
         const Game& repeat = remember(g);
         sr_start(&g, n, seed);
         if (memcmp(&repeat, &g, sizeof g)) return "unstable seed";
@@ -707,6 +727,118 @@ inline const char* boosters() {
     return storage.intact() && g.boosters == 7 ? nullptr : "booster reset";
 }
 
+// Reuse the guarded mechanics board so the larger campaign state never
+// puts two Game instances on the serial task's stack.
+inline const char* adventure(Game& g) {
+    struct Transfer { unsigned mode, dst, src; };
+    const Transfer cases[] = {{1,27,35}, {2,27,28}, {3,27,26}, {4,26,34}, {4,27,19}};
+    for (auto example : cases) {
+        fixture(g);
+        g.gravity = example.mode;
+        g.phase = Phase::Clear;
+        g.marked[example.dst] = 1;
+        g.power[example.src] = Column;
+        g.item[example.src] = 12;
+        const auto color = g.tiles[example.src];
+        sr_step(&g);
+        if (g.phase != Phase::Fall || g.source[example.dst] != example.src+1 ||
+            g.power[example.dst] != Column || g.tiles[example.dst] != color ||
+            g.item[example.dst] != 12 || !validTiles(g)) return "directional fall";
+    }
+    sr_start(&g,161,31);
+    if (g.portals[1] != 47 || g.portals[6] != 42) return "portal links";
+    g.marked[46] = g.marked[41] = 1;
+    g.phase = Phase::Clear;
+    sr_step(&g);
+    if (g.source[46] != 2 || g.source[41] != 7) return "second portal";
+
+    fixture(g, cells({26,27,28,29}));
+    g.phase = Phase::Fall;
+    g.quest = MakeBeam;
+    g.required = g.remaining = 2;
+    g.bossMax = g.bossHP = 10;
+    sr_step(&g);
+    if (g.phase != Phase::Clear || g.remaining != 1 || g.bossHP != 9 ||
+        g.born[26] != Column) return "creation quest or boss health";
+    fixture(g);
+    g.quest = MakeCombo;
+    g.pairGoal = 13;
+    g.remaining = g.required = 1;
+    g.power[26] = Row;
+    g.power[27] = Nova;
+    if (!exchange(g,26,27) || g.combo != 13 || g.remaining) return "pair quest";
+
+    fixture(g);
+    block(g,27,Thick);
+    g.armor[27] = g.left[FrostGoal] = g.total[FrostGoal] = 5;
+    if (!sr_boost(&g,Hammer,27,0) || g.kind[27] != Thick || g.armor[27] != 4 ||
+        g.left[FrostGoal] != 4 || !counts(g)) return "armored frosting";
+    fixture(g);
+    block(g,27,Frost);
+    g.quest = Rescue;
+    g.rescue[27] = g.remaining = g.required = 1;
+    if (!sr_boost(&g,Hammer,27,0) || g.kind[27] || g.rescue[27] ||
+        g.remaining || g.freed != 28 || !counts(g)) return "rescue impact";
+
+    // A glaze edge paints all three matched cells. Mystery candies reveal
+    // a surviving power or a removable shell without adding an ice goal.
+    fixture(g,cells({26,27,28}));
+    g.quest = Glaze;
+    g.remaining = g.required = 55;
+    memset(g.glaze,2,sizeof g.glaze);
+    g.glaze[19] = 1;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.remaining != 52 || g.glaze[26] != 1 || g.glaze[27] != 1 ||
+        g.glaze[28] != 1 || g.glaze[29] != 2) return "glaze edge";
+    fixture(g,cells({26,27,28}));
+    g.item[27] = 13;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.revealed != 28 || g.item[27] || (!g.born[27] && g.armor[27] != 1) ||
+        !counts(g)) return "mystery outcome";
+
+    // The third paid move drives feeders and one honey spread. An extra
+    // scan must not run these machines twice on the same player action.
+    fixture(g);
+    g.level = 179;
+    g.kind[27] = Cage;
+    g.honey[27] = g.left[CageGoal] = g.total[CageGoal] = 1;
+    g.item[10] = 12;
+    const unsigned oldColor = g.tiles[10];
+    g.feeder[1] = 1;
+    g.feeder[2] = 2;
+    g.feeder[3] = 3;
+    g.item[15] = 8;
+    g.left[BombGoal] = g.total[BombGoal] = 1;
+    g.power[55] = Fin;
+    g.turns = 2;
+    g.paid = 1;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.turns != 3 || g.tiles[10] != oldColor%g.colors+1 ||
+        g.left[CageGoal] != 2 || !counts(g)) return "honey or rainbow turn";
+    if (!g.power[1] || g.item[2] != 11 || g.kind[3] != Frost || g.armor[3] != 1 ||
+        g.left[BombGoal] != 2 || g.left[FrostGoal]) return "feeder payout";
+    for (int n=0; n<128 && g.duration; ++n) sr_step(&g);
+    if (g.phase != Phase::Ready || g.turns != 3 || !counts(g)) return "machine cycle repeated";
+
+    // Isolate the finale transition, including the final boss and the
+    // shared move allowance. Offline replays earn both stages in full.
+    sr_start(&g,200,31);
+    if (g.stage != 1 || g.bossHP) return "finale opening";
+    g.moves = 7;
+    g.remaining = g.goal = 0;
+    memset(g.left,0,sizeof g.left);
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Stage) return "finale transition";
+    for (unsigned n=0; n<8 && g.duration; ++n) sr_step(&g);
+    if (g.stage != 2 || g.level != 200 || g.moves != 7 || g.bossHP != 10 ||
+        g.phase != Phase::Ready || !playable(g)) return "finale carryover";
+    return nullptr;
+}
+
 inline const char* mechanics() {
     Guarded storage;
     Game& g = storage.game;
@@ -755,6 +887,7 @@ inline const char* mechanics() {
         if (portal) {
             g.portalIn = src+1;
             g.portalOut = dst+1;
+            g.portals[src] = dst+1;
         } else {
             block(g,19,Frost);
         }
@@ -867,6 +1000,7 @@ inline const char* mechanics() {
     sr_step(&g);
     if (g.phase != Phase::Ready || g.echo[27] || g.roundCleared != 18 ||
         g.roundChain != 2 || g.score != 270) return "extra Nova echo";
+    if (auto error = adventure(g)) return error;
     return storage.intact() ? nullptr : "mechanics buffer overrun";
 }
 
@@ -910,6 +1044,29 @@ inline const char* rewards() {
     g.stars=3;
     if (!sr_record(&g,&p,1) || p.earned || p.dailyWins!=1 ||
         p.coins!=115 || !storage.intact()) return "duplicate daily payout";
+    sr_start(&g,1,42);
+    if (!sr_launch(&g,&p,3) || g.loadout!=3 || !memchr(g.power,Prism,56) ||
+        sr_launch(&g,&p,1) || p.coins!=100) return "starting power price";
+    sr_step(&g);
+    g.phase=Phase::Lost;
+    g.moves=0;
+    g.expired=1;
+    if (sr_continue(&g,&p) || p.coins!=100) return "revived bomb loss";
+    g.expired=0;
+    if (!sr_continue(&g,&p) || !g.continued || g.moves!=5 ||
+        p.coins!=75 || g.phase!=Phase::Ready) return "continue cost";
+    g.phase=Phase::Lost;
+    if (sr_continue(&g,&p) || p.coins!=75) return "continued twice";
+    p.achievements=0x55;
+    if (sr_outfit(&p,2)!=2 || sr_outfit(&p,3)) return "costume threshold";
+    fixture(g);
+    g.phase=Phase::Fall;
+    g.score=g.goal;
+    sr_step(&g);
+    if (g.phase!=Phase::Bonus) return "skip setup";
+    sr_skip(&g);
+    if (g.phase!=Phase::Won || g.duration || g.score<=g.goal ||
+        g.bonus!=18 || !storage.intact()) return "skipped victory";
     return nullptr;
 }
 
@@ -938,7 +1095,7 @@ inline const char* playthrough() {
                         g.score != previous+g.award) return "playthrough score";
                 } else if (g.phase != Phase::Fall && g.phase != Phase::Mix &&
                            g.phase != Phase::Grow && g.phase != Phase::Bonus &&
-                           g.phase != Phase::Belt) {
+                           g.phase != Phase::Belt && g.phase != Phase::Stage) {
                     return "unexpected animation";
                 }
                 previous = g.score;
