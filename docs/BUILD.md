@@ -23,9 +23,13 @@ This profile targets the capacitive GT911 version. The resistive JC4827W543R use
 
 ## How it works
 
-[engine.S](../engine.S) owns the board and rules. `sr_start` reads one of 30 records from [levels.h](../levels.h), seeds the generator and deals a playable board. `sr_swap` checks terrain and adjacency. `sr_boost` validates and spends a tool charge. Each call to `sr_step` advances one animation phase. The assembly handles rollback, match shapes, special swaps, chain reactions, scoring, gravity, refill, hints, dead boards, objective counters, the end-of-level bonus and star awards. [engine.h](../engine.h) defines the shared 852-byte state.
+[engine.S](../engine.S) owns the board, movement, matches, special interactions, scoring and objectives. The assembler also includes [progress_rules.h](../progress_rules.h) for the campaign, daily deal, difficulty, tools, shop, wheel, chests, badges and streaks. [engine.h](../engine.h) defines the 1,260-byte game state and 188-byte progress record shared with C++.
 
-Each cell has a color and a separate power that travels with it. A Prism has color zero. The engine groups overlapping matches and keeps one new special per qualifying group. A five-candy line takes priority over a junction, then a four-candy line, then a square. A new special survives the current clear. The `born`, `fired` and `target` arrays tell the renderer where to animate creation, activation and Fin flights. `combo` identifies the pair regardless of swap order.
+- `sr_start` builds a playable board from a level number and seed. `sr_open` sets up a campaign or daily round. Hard removes one quarter of the move budget, rounded down. Extreme also removes one eighth, rounded down. Daily challenges derive both level and seed from the day and skip streak powers and difficulty adjustments.
+- `sr_swap` checks adjacency, fences and terrain. `sr_tool` uses a free charge before spending inventory on a successful `sr_boost`. `sr_step` advances a phase, including rollback, cascades, chocolate, conveyors and the final bonus. `sr_hint` ranks legal swaps by their relevance to the remaining goals.
+- `sr_record` settles each finished round once. `sr_buy`, `sr_chest` and `sr_spin` update the player's balance and inventory. Each daily reward checks the last claimed day.
+
+Each candy carries its color, power and optional item. A Prism has color zero. The engine groups overlapping matches and keeps one special per qualifying group. A five-candy line takes priority over a junction, then a four-candy line, then a square. A new special survives the current clear. The renderer reads `born`, `fired`, `target` and `delay` to show creation, activation, Fin flights and chain timing. A Nova leaves an `echo` for the next refill. `source` tracks motion between cells, including diagonal falls and conveyor steps.
 
 ### Level layout
 
@@ -39,12 +43,22 @@ Each 80-byte record in [levels.h](../levels.h) starts with five 32-bit values fo
 | `f`, `F` | One or two layers of frosting |
 | `v` | Cherry |
 | `c` | Chocolate |
+| `a` | Caged candy |
+| `k`, `t` | Key and locked chest |
+| `p`, `q` | Portal entrance and exit |
+| `b` | Top left of a clockwise 3×2 belt |
+| `x` | Candy with a ten-move bomb |
+| `\|`, `-` | Fence to the right or below |
+| `g` | Chocolate generator |
+| `u` | Gate tied to the first color order |
 
-The right panel has room for up to three simultaneous objectives. Keep the bottom of each cherry column open. The engine compacts columns in sections separated by blockers and skips gaps. Jelly stays in place. Chocolate can claim one adjacent ordinary candy after a paid turn if the player broke no chocolate. It never covers jelly or specials, takes away the last legal swap or grows beyond ten pieces.
+Use at most three simultaneous objectives. Keep each cherry's exit clear of gaps and generators. Leave the other five cells of the belt open. Use a single entrance and exit together. The [layout checks](../tests/test_campaign.py) enforce the record constraints. Jelly stays on the board as candy moves. Gaps let candy fall through. An ordinary chocolate square can spread after a paid turn that clears no chocolate. Generators have a second-turn growth cycle and stop once the chocolate is gone.
 
 ### Display, sound and saves
 
-[app.cpp](../app.cpp) translates gestures and schedules the phases. It stores two bits per level for the best star rating. Earlier saves keep their unlocked levels, score and sound preference. Each previously cleared level without a rating starts with one star. [screen.cpp](../screen.cpp) draws the game, [board.cpp](../board.cpp) drives the panel and [sound.cpp](../sound.cpp) synthesizes 34 effects, including ten combo cues, at 48 kHz on a separate FreeRTOS task. Consecutive pops rise in pitch. Jelly, frosting, chocolate and cherry impacts can sound alongside a combo. The game stays playable if sound initialization fails.
+[app.cpp](../app.cpp) handles gestures, animation timing, the offline clock and storage. The `sugar-rush` preferences namespace stores progress in `campaign3`, with separate mute, music and mode settings. On first use it can read the previous 30-level star mask, unlocks and best score. Previously cleared puzzles without a rating receive one star. A new calendar starts at the build date. It advances from elapsed powered time, defers rollover during a spin or daily game and can be adjusted under **Rewards → Day**. No network is required.
+
+[screen.cpp](../screen.cpp) draws the game. [board.cpp](../board.cpp) drives the panel. [sound.cpp](../sound.cpp) mixes 39 synthesized effects, ten original region themes from [score.h](../score.h) and three spoken lines from [callouts.h](../callouts.h) at 48 kHz on a separate FreeRTOS task. The speech data is mono PCM at 24 kHz. [tools/callouts.py](../tools/callouts.py) uses FFmpeg to trim and repack a matching source recording. The generated data is included so a firmware build needs no recording or audio tools. The game stays playable if sound startup fails.
 
 ### Offline tests
 
@@ -54,7 +68,9 @@ Run the engine tests from the repository root with Python 3.10+ and the ESP32-S3
 python -B -m unittest discover -s tests -v
 ```
 
-On Windows the test runner also looks in Arduino15. It assembles and links the engine, disassembles it and executes the integer instructions used by the engine in a small host interpreter. The 20 engine tests cover all 30 deals, move rejection, special creation, all ten combos, overlapping blasts, cascade scoring, gravity, dead boards, terrain, objective targeting, boosters, bonuses and last-move outcomes. An additional [campaign test](../tests/test_campaign.py) replays one winning route per level from a fixed seed. It uses only ordinary swaps through the public assembly entry points, checks every move against the budget and verifies the final goals, bonus and stars. A new layout or refill sequence may require updating a route. Display timing, touch accuracy and speaker output need a physical board.
+On Windows the test runner also looks in Arduino15. It assembles and links the engine, disassembles it and executes the integer instructions used by the engine in a small host interpreter. The interpreter fills unused memory with a nonzero pattern and rejects accidental low-memory references.
+
+The 34 tests include 26 [engine checks](../tests/test_engine.py), six [progress checks](../tests/test_progress.py) and two [campaign checks](../tests/test_campaign.py). One verifies the layouts. The other replays a fixed-seed winning route on every level through the public assembly functions. It checks each move against the budget and verifies the final goals, unused boosters, bonus and stars. A change to a layout, gravity or refill sequence can require a new route.
 
 ### Serial tests with Arduino Maker Workshop
 
@@ -79,19 +95,19 @@ The diagnostic firmware announces its identity and test names at 115200 baud. It
 | `chains` | Looping blasts, indirect Prism hits, scoring each candy once and keeping newly created specials |
 | `gravity` | Survivor order, refill and fall distances, including a completely empty column |
 | `outcomes` | Victory and defeat after a last-move cascade, including attempts to continue a finished round |
-| `terrain` | Direct and adjacent blocker damage, fruit falling through gaps, exits and chocolate growth |
+| `terrain` | Blocker damage, cherry exits, chocolate, cages, keys, chests, bombs, gates, generators, portals, fences, conveyors, diagonal falls and Nova echoes |
 | `objectives` | Layer and color counters, Fin targeting, mixed goals, star thresholds and bonus beams |
-| `boosters` | Hammer targets, free switches, shuffle preservation, per-round limits and reset |
-| `playthrough` | One bounded, seeded round per level using legal hints. The result must agree with all objectives and remaining moves |
-| `controls` | Synthetic taps and swipes through map selection, level previews, gameplay, boosters, pause across timer rollover, retries and progress |
-| `render` | 41 offscreen scenes in PSRAM, including every combo, the three map regions, objective boards, tool selection and the victory bonus. Each redraw must be repeatable, distinct from the other scenes and leave the buffer guards intact |
-| `audio` | Audio task and channel setup, all 34 synthesized effects and layered impacts, stereo agreement, signal levels, cascade pitch and mute fade |
+| `boosters` | Tool limits, inventory, shop, payouts, streak rewards, badges, chests, daily prizes and repeat claims |
+| `playthrough` | One bounded, seeded round per level using legal hints. Checks wins and losses against objectives, remaining moves and expired bombs |
+| `controls` | 89 simulated gestures through maps, previews, dragging, boosters, pause, retries and rewards, plus legacy progress migration |
+| `render` | 73 offscreen scenes in PSRAM, including all ten maps, combos, objectives, belt motion, the wheel, shop, calendar and bonus. Each redraw must be repeatable, distinct from the other scenes and leave the buffer guards intact |
+| `audio` | Audio task and channel setup, 39 effects, ten themes, three spoken lines, layered impacts, stereo agreement, signal levels, cascade pitch and mute fade |
 
 #### Running the suite
 
 1. Use the local port discovered by Maker Workshop for this board. After an authorized upload of the test build, call `list_firmware_tests` at 115200 baud. The port can reset the board when opened.
 2. Check that the announcement identifies `sugar-rush`, lists the 16 names above and reports the first 12 lowercase hex digits of the compiled ELF's SHA-256. Use the build ID from the announcement. It changes when the firmware changes.
-3. Call `run_firmware_test_suite` with the same sketch, port, baud rate, firmware and build, using the 16 names in table order. Each takes an empty parameter object. Allow 60 seconds for discovery and the suite. A single named check is available via `run_firmware_test`.
+3. Call `run_firmware_test_suite` with the same sketch, port, baud rate, firmware and build, using the 16 names in table order. Each takes an empty parameter object. Allow 60 seconds for discovery and 120 seconds for the suite. A single named check is available via `run_firmware_test`.
 4. Check that the suite completed and all 16 results are `passed`. Report any failed, skipped or missing names and the returned messages. The transport can succeed even if an individual check fails.
 
 If panel startup fails, the test interface remains available. Health reports the failure and the audio check is skipped because startup never reached the audio driver.
@@ -100,4 +116,4 @@ The checks use private game state and leave the player's saved scores, unlocked 
 
 ### Artwork
 
-[tools/candies.py](../tools/candies.py) generates the six sprites in `candies.h`. [tools/art.py](../tools/art.py) generates the backgrounds and UI glyphs in `art.h`. [tools/powers.py](../tools/powers.py) generates the Beam and Nova overlays, six fish and the Prism in `powers_art.h`. [tools/world.py](../tools/world.py) generates the map landscapes, markers, tools and terrain in `world_art.h`. To regenerate the artwork, run all four scripts with Python and Pillow 12. The wordmark uses a locally installed Cooper Black face by default. Set `SUGAR_TITLE_FONT` to a local TrueType font path to change the lettering.
+[tools/candies.py](../tools/candies.py) generates the six sprites in `candies.h`. [tools/art.py](../tools/art.py) generates the backgrounds and UI glyphs in `art.h`. [tools/powers.py](../tools/powers.py) generates the Beam and Nova overlays, six fish and the Prism in `powers_art.h`. [tools/world.py](../tools/world.py) generates the map landscapes, markers, tools and terrain in `world_art.h`. [tools/expansion.py](../tools/expansion.py) generates the other seven worlds, new terrain, reward icons, praise and wheel in `expansion.h`. To regenerate the artwork, run all five scripts with Python and Pillow 12. The wordmark uses a locally installed Cooper Black face by default. Set `SUGAR_TITLE_FONT` to a local TrueType font path to change the lettering.

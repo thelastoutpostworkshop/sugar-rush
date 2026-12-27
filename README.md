@@ -1,61 +1,31 @@
-# Sugar Rush
+# Sugar Rush 3.0
 
-Can you earn all **90 stars**? Travel through Berry Hills, Cocoa Cove and Mint Moon in 30 touchscreen puzzles. Crack frosting, rescue cherries and clear the last patch of chocolate before it spreads.
+Can you get all **300 stars**? Match your way through **100 puzzles** in ten worlds. Rescue the cherries on Mint Moon, race the bombs in Toffee Tower and pull off a Prism combo in Sugar Kingdom.
 
-![Sugar Rush with Play Level and Map buttons](docs/title.png)
+![Sugar Rush title screen with Play Level, Map and Rewards](docs/title.png)
 
-## Start a round
+## Your first game
 
-Tap **Play Level** to see your goals and move limit, then tap **Start**. Swipe a candy one space up, down, left or right. You can also tap two neighbors. Line up three of the same color to score. An ordinary swap that does nothing slides back and costs no move.
+Tap **Play Level** to check your goals and move limit, then tap **Start**. Drag a candy one space up, down, left or right, or tap two neighbors. Match three of the same color to pop them. A swap that does nothing slides back for free.
 
-![Picking a level on the map and playing through a cherry drop](docs/campaign.gif)
+**Level 1** gives you 18 moves to score 750 points. Each candy you clear is worth 10 points. If falling candies make a second match, those candies score double. Keep the cascade going for up to **5×** points. There's no clock. Even the bombs count moves.
 
-Watch the right side of the screen. The numbers under the icons show what's left to do. The move counter pulses red below five moves. Take your time. There's no clock.
+The panel on the right tracks your remaining goals. Finish them all for one star. Your spare moves turn into Beams for a final burst of points that can earn you two more stars.
 
-## Pick your route
+## Set up a big combo
 
-Use **Map** to choose any unlocked level. The pink stop marks your next challenge. You can also use the arrows beside **Play Level** to revisit earlier puzzles.
+Swap any two neighboring specials, even if their colors differ. Can you [spot the combo on level 100](docs/kingdom.png) that turns every ordinary red heart into a Nova? Watch the third row in this replay.
 
-![The winding path through Cocoa Cove, with stars on completed levels](docs/map.png)
+![Creating a Nova and swapping it with a Prism on level 100](docs/kingdom.gif)
 
-| Levels | How to win |
-| --- | --- |
-| 1–3 | Reach the target score. Start with 750 points in 18 moves. |
-| 4–6 | Pop the candy on every blue jelly tile. Jelly stays in place as candy falls. |
-| 7–9 | Collect the colors shown beside the board. Cascades and blasts count. |
-| 10–12 | Clear double jelly. Each separate clear takes off one layer. |
-| 13–15 | Match beside frosting or hit it with a special. Thick frosting takes two hits. |
-| 16–18 | Work around gaps. Candies fall through them, but a match cannot cross them. |
-| 19–21 | Clear the spaces below each cherry to bring it to the bottom exit. |
-| 22–24 | Break chocolate before it spreads. Breaking any piece stops growth for that turn. |
-| 25–30 | Finish every goal on the panel before your moves run out. |
-
-## Save a move with a booster
-
-You get **one of each tool every round**. Using one costs no moves. From left to right, the buttons below the move counter are the hammer, switch and shuffle.
-
-- **Hammer** breaks a candy or chips one layer off a blocker. Tap the hammer, then your target. Try it on a special to set it off.
-- **Switch** swaps two neighboring candies even if they make no match. Use it to put two specials next to each other.
-- **Shuffle** immediately deals new colors. You keep the board layout, special powers and progress.
-
-Tap Hammer or Switch a second time to cancel. To review the tools, open **?** on the title screen and tap **Tools**.
-
-## Make a special candy
-
-Line up three candies of the same color to pop them. Make one of these shapes to leave a special on the board. Match a Beam, Nova or Fin with its own color to set it off, or save it for a combo.
-
-| Special | Match to make it | What it does |
+| Special | How to make it | What it does |
 | --- | --- | --- |
-| **Beam** | 4 in a straight line | Fires in the direction of its arrows. A row of four makes a vertical Beam. A column of four makes a horizontal one. |
-| **Nova** | A T, L or plus sign | Blasts a 3×3 square around it. |
-| **Fin** | A 2×2 square | Flies toward an unfinished goal, like the last patch of jelly or a candy below a cherry. You can swap it with any neighboring candy. |
-| **Prism** | 5 or more in a straight line | Swap this rainbow candy with a neighbor to clear that color. |
+| **Beam** | Match four in a line. | A horizontal match makes a vertical Beam and vice versa. Follow the arrows. |
+| **Nova** | Make a T, L or plus sign. | Blasts a 3×3 square, then hits the same spot again after the refill. |
+| **Fin** | Make a 2×2 square. | Flies toward an unfinished goal. Try it when there's one patch of jelly left. |
+| **Prism** | Match five or more in a line. | Swap it with an ordinary candy to clear that color. |
 
-## Combine two specials
-
-Swap **any two neighboring specials**, even if their colors differ. Watch the green Beam slide into the red Nova. Then the yellow Fin meets the Prism and a whole school takes off.
-
-![A Beam and Nova clear three rows and columns, then a Fin and Prism launch eight fish](docs/powers.gif)
+Match a Beam, Nova or Fin with its own color to fire it. You can also swap a Fin with any neighboring candy. A blast that hits another special sets it off too.
 
 <details>
 <summary>See all 10 combos</summary>
@@ -75,35 +45,61 @@ Swap **any two neighboring specials**, even if their colors differ. Watch the gr
 
 </details>
 
-## Make each move count
+## Pick a world
 
-A special caught in a blast fires too. Each candy you clear scores 10 points, even if two blasts hit it. If falling candies make another match, you get a **cascade**. The second clear scores double, the third scores triple and the multiplier keeps climbing up to **5×**. Listen for the rising pops as the chain grows.
+Tap **Map** to replay unlocked puzzles. The pink stop marks your next challenge. Use the arrows to browse worlds. Each one has its own music.
 
-Every cascade counts, even on your final move. Finish the goals to earn your first star. Spare moves turn into Beams that fire together with any specials you saved. The extra points can earn you a second or third star. Check the two score targets on the level preview.
+![The winding route through Licorice Lagoon](docs/map.png)
 
-## Stuck?
+| Levels | World | Tip |
+| --- | --- | --- |
+| 1–10 | Berry Hills | Pop candy on blue jelly tiles. A dark tile needs two hits. |
+| 11–20 | Cocoa Cove | Match beside frosting to chip it away. Watch for candy slipping diagonally around blockers. |
+| 21–30 | Mint Moon | Clear a path below cherries. Break chocolate every turn to keep it from spreading. |
+| 31–40 | Caramel Canyon | Caged candies can match but can't move. Collect every key to open the locked chests. |
+| 41–50 | Bubblegum Bay | Clear a portal exit to bring candy through from its partner. |
+| 51–60 | Cookie Factory | Look one step ahead. The conveyor moves clockwise after each paid turn. |
+| 61–70 | Toffee Tower | Match or blast numbered bombs before they reach zero. |
+| 71–80 | Licorice Lagoon | Fences block swaps and matches across their edges. Set up a Beam to reach the other side. |
+| 81–90 | Chocolate Volcano | Clear the last piece of chocolate to stop the generator. |
+| 91–100 | Sugar Kingdom | Collect the requested color to open the gates. On level 100 you'll also need both keys and both bombs. |
 
-- Tap **?** during play to highlight a possible swap, or wait a few seconds for a free hint. On the title screen, **?** opens the rules.
-- If you run out of possible swaps, the game deals a fresh board. You keep your score and remaining moves.
-- Tap **Pause** to resume later, retry the level or go home. Tap the **speaker** to turn the effects on or off.
+## Need a hand?
 
-## The final challenge
+Tap **?** during play for a suggested swap, or wait for a free hint. If no moves are left on the board, the game deals fresh colors for free.
 
-Level 30 starts with 14 layers of jelly, eight layers of frosting and two chocolate squares. On this board you have **four moves left**. Can you break the last frosting layer and two chocolate squares without spending a move?
+Each round includes **one free use of each tool**. Tap a tool under the move counter. Tools cost no moves. Extra uses come from your inventory, and you can stock up in **Rewards → Shop**.
 
-![Level 30 with three objectives, a star meter and the booster toolbar](docs/finale.png)
+| Tool | How to use it | Extra use |
+| --- | --- | --- |
+| Hammer | Tap a candy to break it, hit a special to fire it or chip a blocker. | 15 coins |
+| Switch | Tap two neighbors to swap them without needing a match. | 20 coins |
+| Shuffle | Change the colors while keeping the layout, powers and progress. | 10 coins |
 
-<details>
-<summary>Show the move</summary>
+Tap Hammer or Switch again to cancel. Tap **Pause** to take a break, retry or go home.
 
-Tap the **Hammer**, then the yellow Beam in the fourth row, fifth column. It fires across the row. The blast breaks the chocolate on the left, and the candies it clears chip away the adjacent chocolate and frosting. You still have four moves.
+## Keep your streak going
 
-</details>
+Each campaign win earns **5 coins**, plus **2 for each new star**. Two wins in a row give you a Beam on the next board. At three wins you start with a Nova instead. At five or more, you get a Prism. Losing a campaign round resets your streak.
 
-## Pick up where you left off
+![Rewards menu with daily puzzle, wheel, shop, stats, difficulty and chests](docs/rewards.png)
 
-Your highest unlocked level, best star rating for each puzzle, best finished score and sound setting survive a restart. Turning off the board ends the current round.
+Open **Rewards** on the title screen to play for more.
 
-Sugar Rush runs offline on the **Guition JC4827W543C** with its capacitive touchscreen. A speaker connected to P7 plays the sound effects.
+- **Daily** gives you the same puzzle on every attempt that day. The first win pays 25 coins. Daily games use Normal difficulty and leave your campaign streak alone.
+- **Wheel** gives you one free spin per day for coins or a tool.
+- **Chests** unlock after every five different levels you beat. Each chest holds 20 coins and one of each tool.
+- **Normal** cycles through **Hard** and **Extreme**. You'll get fewer moves and earn 5 or 10 extra coins per win.
+- **Stats** tracks your best score, longest cascade and winning streak. Tap **Badges** to see all eight awards.
+
+![A daily spin and prize reveal](docs/wheel.gif)
+
+## Playing offline
+
+The game saves your best stars, unlocked levels, coins, tools, streak, stats and settings. Your earlier campaign progress carries over. Powering off ends the current round. The calendar advances while the board has power. After unplugging it, check **Rewards → Day** and set the date with the arrows.
+
+Tap the **speaker** to mute everything. To keep effects and voice callouts while switching off the music, open **?** on the title screen and tap **Music On**.
+
+Sugar Rush runs offline on the **Guition JC4827W543C** touchscreen with a speaker connected to P7. There are no ads, accounts or real-money purchases.
 
 [Build Sugar Rush for your board](docs/BUILD.md) · [MIT license](LICENSE)
