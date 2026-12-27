@@ -41,7 +41,9 @@ def signed(n):
 
 class Xtensa:
     def __init__(self, disassembly=None):
-        self.mem = bytearray(65536)
+        # Poison unallocated memory and trap accidental absolute references.
+        # All public ABI tests place game state at or above the first page.
+        self.mem = bytearray([0xa5]) * 65536
         self.code = {}
         self.symbols = {}
         # Use the bytes from the linked ELF for both the literal pool and
@@ -93,6 +95,8 @@ class Xtensa:
         code, mem = self.code, self.mem
         for _ in range(2_000_000):
             nxt, op, d, a, b, c = code[pc]
+            if op in ('l8ui','s8i','l32i','s32i') and r[a]+b < 4096:
+                raise ValueError(f'Invalid low address {r[a]+b:#x} in {pc:#x}')
             match op:
                 case 'entry': r[1] -= a
                 case 'call8':

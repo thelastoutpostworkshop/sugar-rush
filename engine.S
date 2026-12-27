@@ -779,7 +779,7 @@
     .if \delta < 0
     mov a14, a13
     .else
-    mov a14, a9
+    add a14, a2, a8
     .endif
     .if \mask == 5
     movi a15, 1

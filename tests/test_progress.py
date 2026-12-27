@@ -20,6 +20,7 @@ class ProgressTests(unittest.TestCase):
         self.g = Game.from_buffer(self.cpu.mem, BASE)
         self.p = Progress.from_buffer(self.cpu.mem, SAVE)
         self.assertEqual(ct.sizeof(Progress), 188)
+        ct.memset(ct.addressof(self.p), 0, ct.sizeof(Progress))
         self.p.unlocked, self.p.day = 1, 1000
         self.call = self.cpu.call
 
