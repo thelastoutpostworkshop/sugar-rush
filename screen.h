@@ -2,7 +2,7 @@
 #include "engine.h"
 
 enum class Page { Title, Guide, Play, Pause, Result, Map, Intro,
-                  Rewards, Shop, Wheel, Stats, Chests, Calendar };
+                  Rewards, Shop, Wheel, Stats, Chests, Calendar, World, Tutorial };
 
 // Node centers for the ten stops on each illustrated map. The touch handler
 // uses these exact same coordinates. Stops 5..9 run from right to left.
@@ -18,7 +18,9 @@ constexpr int step=5;
 
 struct Screen : Progress {
     Page page = Page::Title;
-    unsigned level = 1;
+    unsigned level = 1, loadout = 0, outfit = 0;
+    unsigned mixLevels[3] = {100,100,100};
+    bool mixOpen = false;
     int selected = -1;
     bool muted = false, audio = false, volumeOpen = false;
     unsigned volume = 100;  // last audible setting, restored on unmute
