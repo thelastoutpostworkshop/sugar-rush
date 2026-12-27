@@ -6,7 +6,11 @@ import unittest
 from xtensa import Xtensa
 
 BASE = 0x1000
-READY, SWAP, REJECT, CLEAR, FALL, MIX, WON, LOST = range(8)
+READY, SWAP, REJECT, CLEAR, FALL, MIX, WON, LOST, BONUS, GROW = range(10)
+OPEN, GAP, FROST, THICK, CHOC, FRUIT = range(6)
+JELLY_GOAL, FROST_GOAL, FRUIT_GOAL, CHOC_GOAL = 0, 7, 8, 9
+HAMMER, SWITCH, SHUFFLE = 1, 2, 3
+LEVELS = 30
 
 
 class Game(ct.LittleEndianStructure):
@@ -17,8 +21,12 @@ class Game(ct.LittleEndianStructure):
             'phase from_ to duration colors'
         ).split()
     ] + [(key, ct.c_uint8 * 56) for key in ('power', 'born', 'fired', 'target')] + [
-        ('combo', ct.c_uint32), ('shape', ct.c_uint8 * 56), ('queue', ct.c_uint8 * 56)
-    ]
+        ('combo', ct.c_uint32)
+    ] + [(key, ct.c_uint8 * 56) for key in ('shape', 'queue', 'kind', 'jelly', 'hit')] + [
+        ('left', ct.c_uint32 * 10), ('total', ct.c_uint32 * 10)
+    ] + [(key, ct.c_uint32) for key in (
+        'stars star2 star3 boosters action bonus grew turn'
+    ).split()]
 
 
 # No two equal neighbors, even two places apart. Color 6 is free for fixtures.
@@ -45,10 +53,11 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         self.cpu = Xtensa()
         self.game = Game.from_buffer(self.cpu.mem, BASE)
-        self.assertEqual(ct.sizeof(Game), 572)
+        self.assertEqual(ct.sizeof(Game), 852)
+        self.assertEqual((Game.kind.offset, Game.left.offset, Game.stars.offset), (572, 740, 820))
         self.end = BASE + ct.sizeof(Game)
         self.guard = b'\xA5' * 64
-        self.cpu.mem[BASE - 64:self.end + 64] = self.guard + b'\xA5' * 572 + self.guard
+        self.cpu.mem[BASE - 64:self.end + 64] = self.guard + b'\xA5' * ct.sizeof(Game) + self.guard
 
     def call(self, name, *args):
         result = self.cpu.call(name, BASE, *args)
@@ -58,23 +67,63 @@ class EngineTests(unittest.TestCase):
 
     def assert_playable(self):
         g = self.game
-        self.assertTrue(all(0 <= n <= g.colors and (n == 0) == (p == 5) and 0 <= p <= 5
-                            for n, p in zip(g.tiles, g.power)))
+        for n, p, k in zip(g.tiles, g.power, g.kind):
+            if k:
+                self.assertIn(k, range(GAP, FRUIT+1))
+                self.assertEqual((n, p), (0, 0))
+            else:
+                self.assertTrue(n <= g.colors and (n == 0) == (p == 5) and p <= 5)
         self.assertFalse(has_match(g.tiles))
         self.assertIn(tuple(sorted((g.hintA, g.hintB))), PAIRS)
+        self.assertFalse(g.kind[g.hintA] or g.kind[g.hintB])
         a, b = g.power[g.hintA], g.power[g.hintB]
         self.assertTrue(max(a, b) >= 4 or min(a, b) > 0 or has_match(swapped(g.tiles, g.hintA, g.hintB)))
 
+    def check_counts(self):
+        g = self.game
+        kinds = list(g.kind)
+        self.assertEqual(g.left[JELLY_GOAL], sum(g.jelly))
+        self.assertEqual(g.left[FROST_GOAL], kinds.count(FROST) + 2*kinds.count(THICK))
+        self.assertEqual(g.left[FRUIT_GOAL], kinds.count(FRUIT))
+        self.assertEqual(g.left[CHOC_GOAL], kinds.count(CHOC))
+
     def test_deal_and_hints(self):
         g = self.game
-        for level in range(14):  # includes both clamped ends
-            with self.subTest(level=level):
-                self.call('sr_start', level, level * 1234567)
-                self.assertEqual(g.level, max(1, min(level, 12)))
-                self.assertEqual(g.colors, 5 if g.level < 5 else 6)
-                self.assertTrue(g.moves and g.goal and g.rng)
+        for n in range(LEVELS+2):  # includes both clamped ends
+            with self.subTest(level=n):
+                level = max(1, min(n, LEVELS))
+                self.call('sr_start', n, n * 1234567)
+                self.assertEqual(g.level, level)
+                self.assertIn(g.colors, (5, 6))
+                self.assertTrue(g.moves and g.rng and 0 < g.star2 < g.star3)
                 self.assertEqual((g.phase, g.score, sum(g.marked)), (MIX, 0, 0))
+                self.assertEqual((g.boosters, g.action, g.stars, g.bonus, g.grew), (7, 0, 0, 0, 0))
                 self.assertEqual(list(g.drop), [7] * 56)
+                self.assertEqual(list(g.left), list(g.total))
+                self.assertFalse(any(g.left[g.colors+1:7]))
+                self.assertFalse(any(k and jelly for k, jelly in zip(g.kind, g.jelly)))
+                self.assertTrue(all(jelly <= 2 for jelly in g.jelly))
+                self.check_counts()
+                if level == 1:
+                    self.assertEqual((g.moves, g.goal, g.colors), (18, 750, 5))
+                self.assertEqual(bool(g.goal), level <= 3)
+                self.assertEqual(any(g.left), level > 3)
+                if 4 <= level <= 6:
+                    self.assertEqual(max(g.jelly), 1)
+                elif 7 <= level <= 9:
+                    self.assertTrue(any(g.left[1:7]))
+                elif 10 <= level <= 12:
+                    self.assertIn(2, g.jelly)
+                elif 13 <= level <= 15:
+                    self.assertGreater(g.left[FROST_GOAL], 0)
+                elif 16 <= level <= 18:
+                    self.assertIn(GAP, g.kind)
+                elif 19 <= level <= 21:
+                    self.assertIn(FRUIT, g.kind)
+                elif 22 <= level <= 24:
+                    self.assertIn(CHOC, g.kind)
+                elif level >= 25:
+                    self.assertGreaterEqual(sum(bool(x) for x in g.left), 2)
                 self.assert_playable()
                 self.call('sr_step')
                 self.assertEqual(g.phase, READY)
@@ -110,8 +159,11 @@ class EngineTests(unittest.TestCase):
         self.assert_playable()
 
     def fixture(self, pattern=()):
-        self.call('sr_start', 12, 42)
+        # Isolate match geometry from the campaign levels and their terrain.
         g = self.game
+        ct.memset(ct.addressof(g), 0, ct.sizeof(Game))
+        g.rng, g.level, g.moves, g.colors = 0x12345678, 1, 18, 6
+        g.goal, g.star2, g.star3, g.boosters = 1300, 1500, 2000, 7
         g.tiles[:] = [6 if i in pattern else v for i, v in enumerate(LATIN)]
         g.phase = READY
         return g
@@ -210,20 +262,284 @@ class EngineTests(unittest.TestCase):
             for src, dst in zip(kept, column[count:]):
                 self.assertEqual((g.tiles[dst], g.drop[dst]), (LATIN[src], (dst - src) // 8))
 
+    def block(self, i, k):
+        g = self.game
+        g.kind[i], g.tiles[i], g.power[i] = k, 0, 0
+        if k != GAP:
+            goal = {FROST: FROST_GOAL, THICK: FROST_GOAL, CHOC: CHOC_GOAL, FRUIT: FRUIT_GOAL}[k]
+            g.left[goal] += 2 if k == THICK else 1
+            g.total[goal] = g.left[goal]
+
+    def settle(self):
+        phases = []
+        for _ in range(256):
+            if self.game.phase in (READY, WON, LOST):
+                self.assertFalse(self.game.duration)
+                return phases
+            self.assertGreater(self.game.duration, 0)
+            phases.append(self.game.phase)
+            self.call('sr_step')
+        self.fail('animation step limit')
+
+    def test_terrain_locks_and_invalid_boosters(self):
+        for kind in (GAP, FROST, THICK, CHOC, FRUIT):
+            with self.subTest(kind=kind):
+                g = self.fixture()
+                self.block(27, kind)
+                g.power[26] = 4  # A normally legal Fin swap
+                snapshot = bytes(g)
+                for a, b in [(26, 27), (27, 26), (35, 27), (27, 35)]:
+                    self.assertFalse(self.call('sr_swap', a, b))
+                    self.assertFalse(self.call('sr_boost', SWITCH, a, b))
+                if kind in (GAP, FRUIT):
+                    self.assertFalse(self.call('sr_boost', HAMMER, 27, 0))
+                self.assertEqual(bytes(g), snapshot)
+        g = self.fixture()
+        snapshot = bytes(g)
+        for action, a, b in [(0, 0, 1), (4, 0, 1), (HAMMER, 56, 0), (HAMMER, -1, 0),
+                             (SWITCH, 7, 8), (SWITCH, 12, 12), (SWITCH, 2, 4), (SWITCH, 55, 56)]:
+            self.assertFalse(self.call('sr_boost', action, a, b))
+            self.assertEqual(bytes(g), snapshot)
+
+    def test_adjacent_and_direct_blocker_hits(self):
+        g = self.fixture({26, 27, 28})
+        for i, kind in [(19, FROST), (35, THICK), (29, CHOC), (17, CHOC)]:
+            self.block(i, kind)
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.kind[19], g.kind[35], g.kind[29], g.kind[17]),
+                         (CLEAR, OPEN, FROST, OPEN, CHOC))
+        self.assertEqual({i: k for i, k in enumerate(g.hit) if k}, {19: FROST, 35: THICK, 29: CHOC})
+        self.check_counts()
+        self.call('sr_step')
+        self.assertTrue(g.tiles[19] and g.tiles[29])
+        self.assertFalse(g.tiles[17] or g.tiles[35])
+        # A Beam hits the same thick blocker directly and from two sides.
+        g = self.fixture({26, 27, 28})
+        g.power[27] = 1
+        self.block(29, GAP)
+        self.block(30, THICK)
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertEqual((g.kind[29], g.hit[29], g.kind[30], g.hit[30], g.marked[31]),
+                         (GAP, 0, FROST, THICK, 1))
+        self.check_counts()
+        # Row boundaries are not neighbors.
+        g = self.fixture({5, 6, 7})
+        self.block(8, FROST)
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertEqual((g.kind[8], g.hit[8]), (FROST, 0))
+
+    def test_jelly_and_color_orders(self):
+        g = self.fixture({26, 27, 28})
+        g.jelly[26], g.jelly[27] = 1, 2
+        g.left[JELLY_GOAL] = g.total[JELLY_GOAL] = 3
+        g.left[6] = g.total[6] = 2
+        g.left[5] = g.total[5] = 8
+        g.phase = FALL
+        self.call('sr_step')
+        self.assertEqual(list(g.left)[:7], [1, 0, 0, 0, 0, 8, 0])
+        self.assertEqual(list(g.total)[:7], [3, 0, 0, 0, 0, 8, 2])
+        self.assertEqual((g.jelly[26], g.jelly[27], g.hit[26], g.hit[27]), (0, 1, 1, 1))
+        self.call('sr_step')
+        self.assertEqual(g.jelly[27], 1)
+        self.check_counts()
+
+    def test_fin_prioritizes_objectives_over_distant_power(self):
+        for goal in (JELLY_GOAL, FROST_GOAL, CHOC_GOAL, FRUIT_GOAL, 6):
+            with self.subTest(goal=goal):
+                g = self.fixture({12})
+                g.goal = 0
+                g.power[26], g.power[55] = 4, 1
+                if goal == JELLY_GOAL:
+                    g.jelly[12] = 1
+                elif goal == FROST_GOAL:
+                    self.block(12, FROST)
+                elif goal == CHOC_GOAL:
+                    self.block(12, CHOC)
+                elif goal == FRUIT_GOAL:
+                    self.block(4, FRUIT)  # The target must be the candy below it.
+                g.left[goal] = g.total[goal] = 1
+                self.assertTrue(self.call('sr_swap', 26, 27))
+                self.call('sr_step')
+                self.assertEqual((g.phase, g.fired[27], g.fired[55]), (CLEAR, 4, 0))
+                self.assertEqual({i: source-1 for i, source in enumerate(g.target) if source}, {12: 27})
+                self.assertEqual(self.marked(), {12, 26, 27})
+                self.assertEqual(g.left[goal], int(goal == FRUIT_GOAL))
+                self.check_counts()
+
+    def test_fruit_falls_across_gap_and_exits_once(self):
+        g = self.fixture()
+        self.block(26, FRUIT)
+        self.block(34, GAP)
+        for cleared, expected in [(42, [42]), (50, [50])]:
+            g.phase = CLEAR
+            g.marked[:] = [int(i == cleared) for i in range(56)]
+            self.call('sr_step')
+            self.assertEqual(g.phase, FALL)
+            self.assertEqual([i for i, k in enumerate(g.kind) if k == FRUIT], expected)
+            self.assertEqual((g.kind[34], g.tiles[34], g.total[FRUIT_GOAL]), (GAP, 0, 1))
+            self.assertTrue(all(bool(n) == (k == OPEN) for n, k in zip(g.tiles, g.kind)))
+            self.check_counts()
+        self.call('sr_step')  # Check the landing after the Fall animation.
+        self.assertEqual((g.phase, g.kind[50], g.hit[50]), (CLEAR, OPEN, FRUIT))
+        self.assertEqual((g.left[FRUIT_GOAL], g.total[FRUIT_GOAL]), (0, 1))
+        self.call('sr_step')
+        self.assertGreater(g.tiles[50], 0)
+        self.check_counts()
+
+    def test_segments_compact_around_barriers(self):
+        g = self.fixture()
+        self.block(25, THICK)
+        self.block(41, GAP)
+        g.power[1], g.power[33] = 1, 3
+        g.marked[17] = g.marked[49] = 1
+        g.phase = CLEAR
+        self.call('sr_step')
+        self.assertEqual((g.kind[25], g.kind[41]), (THICK, GAP))
+        self.assertEqual((g.tiles[9], g.tiles[17], g.tiles[49]), (LATIN[1], LATIN[9], LATIN[33]))
+        self.assertEqual((g.drop[9], g.drop[17], g.drop[49]), (1, 1, 2))
+        self.assertEqual((g.power[9], g.power[49]), (1, 3))
+        self.assertTrue(g.tiles[1] and g.tiles[33])
+        self.assertFalse(g.power[1] or g.power[33])
+
+    def test_chocolate_spreads_once_per_paid_turn(self):
+        # A corner has two neighbors, never the next row's leftmost cell.
+        for paid in (False, True):
+            g = self.fixture()
+            self.block(7, CHOC)
+            g.power[55] = 4
+            g.turn, g.phase = int(paid), FALL
+            self.call('sr_step')
+            if paid:
+                self.assertEqual(g.phase, GROW)
+                self.assertIn(g.grew - 1, (6, 15))
+                self.assertEqual(g.kind[g.grew - 1], CHOC)
+                self.call('sr_step')
+            self.assertEqual((g.phase, g.left[CHOC_GOAL]), (READY, 1 + paid))
+            self.check_counts()
+            self.assert_playable()
+        # Do not spread onto a power or cover a jelly objective.
+        g = self.fixture()
+        self.block(7, CHOC)
+        g.power[6] = 4
+        g.jelly[15] = g.left[0] = g.total[0] = 1
+        g.phase, g.turn = FALL, 1
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.power[6], g.jelly[15], g.left[CHOC_GOAL]), (READY, 4, 1, 1))
+        self.check_counts()
+        # A genuine swap breaks one piece and leaves the distant one alone.
+        g = self.fixture({26, 27, 36})
+        self.block(19, CHOC)
+        self.block(55, CHOC)
+        self.assertTrue(self.call('sr_swap', 36, 28))
+        phases = self.settle()
+        self.assertNotIn(GROW, phases)
+        self.assertEqual(g.left[CHOC_GOAL], 1)
+        self.check_counts()
+
+    def test_hammer_on_candies_and_blockers(self):
+        for kind, after in [(OPEN, OPEN), (FROST, OPEN), (THICK, FROST), (CHOC, OPEN)]:
+            with self.subTest(kind=kind):
+                g = self.fixture()
+                g.power[55] = 4
+                if kind:
+                    self.block(26, kind)
+                else:
+                    g.power[26] = 1
+                self.assertTrue(self.call('sr_boost', HAMMER, 26, 0))
+                self.assertEqual((g.phase, g.boosters, g.moves, g.kind[26]), (CLEAR, 6, 18, after))
+                if kind:
+                    self.assertEqual(g.hit[26], kind)
+                else:
+                    self.assertEqual(self.marked(), set(range(24, 32)))
+                    self.assertEqual(g.fired[26], 1)
+                self.check_counts()
+                self.assertFalse(self.call('sr_boost', SHUFFLE, 0, 0))
+                self.settle()
+                self.assertEqual((g.phase, g.moves), (READY, 18))
+                self.assertFalse(self.call('sr_boost', HAMMER, 27, 0))
+
+    def test_switch_matching_and_nonmatching(self):
+        for matches in (False, True):
+            g = self.fixture({26, 27, 36} if matches else ())
+            g.power[55] = 4
+            before = list(g.tiles)
+            self.assertTrue(self.call('sr_boost', SWITCH, 36, 28))
+            self.assertEqual(g.phase, SWAP)
+            self.call('sr_step')
+            self.assertEqual(g.phase, CLEAR if matches else FALL)
+            self.assertEqual(list(g.tiles), swapped(before, 36, 28))
+            self.assertEqual(g.score, 30 if matches else 0)
+            self.settle()
+            self.assertEqual((g.phase, g.moves, g.boosters), (READY, 18, 5))
+            self.assertFalse(self.call('sr_boost', SWITCH, 36, 28))
+
+    def test_shuffle_preserves_board_features_only_once(self):
+        g = self.fixture()
+        self.block(26, GAP)
+        self.block(12, THICK)
+        self.block(21, FRUIT)
+        self.block(44, CHOC)
+        g.jelly[0] = g.left[0] = g.total[0] = 2
+        g.left[1] = g.total[1] = 5
+        g.score = 100
+        for i in range(1, 6):
+            g.power[i] = i
+        g.tiles[5] = 0
+        before = Game.from_buffer_copy(g)
+        self.assertTrue(self.call('sr_boost', SHUFFLE, 0, 0))
+        self.assertEqual((g.phase, g.boosters, g.score, g.moves), (MIX, 3, 100, 18))
+        self.assertNotEqual(list(g.tiles), list(before.tiles))
+        for key in ('kind', 'jelly', 'left', 'total', 'power'):
+            self.assertEqual(list(getattr(g, key)), list(getattr(before, key)), key)
+        self.assert_playable()
+        self.call('sr_step')
+        self.assertFalse(self.call('sr_boost', SHUFFLE, 0, 0))
+        self.call('sr_start', 1, 42)
+        self.assertEqual(g.boosters, 7)
+
+    def test_all_objectives_required_and_star_thresholds(self):
+        for i in range(10):
+            g = self.fixture()
+            g.phase, g.goal, g.moves, g.score = FALL, 0, 0, 9999
+            g.left[i] = g.total[i] = 1
+            self.call('sr_step')
+            self.assertEqual((g.phase, g.stars), (LOST, 0), i)
+        for score, stars in [(1299, 0), (1300, 1), (1499, 1), (1500, 2), (1999, 2), (2000, 3)]:
+            g = self.fixture()
+            g.phase, g.moves, g.score = FALL, 0, score
+            self.call('sr_step')
+            self.assertEqual((g.phase, g.stars), (WON if stars else LOST, stars))
+
+    def test_victory_bonus_uses_spare_moves(self):
+        g = self.fixture()
+        g.phase, g.moves, g.goal, g.total[1] = FALL, 3, 0, 6
+        self.call('sr_step')
+        self.assertEqual((g.phase, g.moves, g.bonus), (BONUS, 0, 3))
+        self.assertEqual(sorted(p for p in g.power if p), [1, 2, 2])
+        phases = self.settle()
+        self.assertEqual(phases[:3], [BONUS, CLEAR, FALL])
+        self.assertEqual(g.phase, WON)
+        self.assertGreater(g.score, 0)
+        self.assertEqual(g.stars, 1 + (g.score >= g.star2) + (g.score >= g.star3))
+
     def test_seeded_rounds_and_last_move(self):
         g = self.game
-        # The last seed opens with a three, then a cascade that crosses 40.
-        for level, seed, final in [(1, 17, None), (12, 71, None),
-                                   (12, 0x12345678, WON), (12, 0x12345678, LOST)]:
+        # Level 1 seed 2 opens with 30 points, then a cascade reaches 90.
+        for level, seed, final in [(1, 17, None), (12, 71, None), (21, 17, None),
+                                   (30, 71, None), (1, 2, WON), (1, 2, LOST)]:
             with self.subTest(level=level, seed=seed, final=final):
                 self.call('sr_start', level, seed)
                 if final:
                     g.moves, g.goal = 1, 40 if final == WON else 999999
-                for _ in range(300):
+                for _ in range(500):
                     if g.phase in (WON, LOST):
                         break
                     if g.phase == READY:
                         self.assert_playable()
+                        self.check_counts()
                         moves = g.moves
                         self.assertTrue(self.call('sr_swap', g.hintA, g.hintB))
                         self.call('sr_step')
@@ -232,7 +548,7 @@ class EngineTests(unittest.TestCase):
                             self.assertLess(g.score, g.goal)
                     else:
                         self.call('sr_step')
-                self.assertEqual(g.phase, WON if g.score >= g.goal else LOST)
+                self.assertEqual(g.phase, WON if g.score >= g.goal and not any(g.left) else LOST)
                 if final or g.phase == LOST:
                     self.assertEqual(g.moves, 0)
                 if final:

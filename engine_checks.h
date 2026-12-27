@@ -27,8 +27,14 @@ inline Mask cells(std::initializer_list<unsigned> indices) {
 
 inline bool validTiles(const Game& g) {
     for (int i = 0; i < 56; ++i) {
-        if (g.power[i] > Prism || g.tiles[i] > g.colors) return false;
-        if ((g.tiles[i] == 0) != (g.power[i] == Prism)) return false;
+        if (g.kind[i] > Fruit || g.power[i] > Prism || g.tiles[i] > g.colors) return false;
+        if (g.kind[i] != Open) {
+            if (g.tiles[i] || g.power[i]) return false;
+        } else if ((g.tiles[i] == 0) != (g.power[i] == Prism)) {
+            // Destroyed blockers leave an empty space until gravity runs.
+            if (g.phase != Phase::Clear || g.tiles[i] || g.power[i] ||
+                (g.hit[i] != Frost && g.hit[i] != Choc && g.hit[i] != Fruit)) return false;
+        }
     }
     return true;
 }
@@ -50,6 +56,7 @@ inline bool playable(const Game& g) {
     if (a >= 56 || b >= 56 || !validTiles(g) || matched(g.tiles)) return false;
     unsigned distance = a > b ? a-b : b-a;
     if (distance != 8 && !(distance == 1 && a/8 == b/8)) return false;
+    if (g.kind[a] || g.kind[b]) return false;
     if (g.power[a] >= Fin || g.power[b] >= Fin || (g.power[a] && g.power[b])) return true;
     uint8_t trial[56];
     memcpy(trial, g.tiles, sizeof trial);
@@ -62,10 +69,13 @@ inline bool playable(const Game& g) {
 inline void fixture(Game& g, Mask pattern = 0) {
     memset(&g, 0, sizeof g);
     g.rng = 0x12345678;
-    g.level = 12;
+    g.level = 1;
     g.moves = 18;
     g.colors = 6;
     g.goal = 1300;
+    g.star2 = 1500;
+    g.star3 = 2000;
+    g.boosters = 7;
     g.phase = Phase::Ready;
     for (int i = 0; i < 56; ++i)
         g.tiles[i] = (pattern & tile(i)) ? 6 : 1 + (2*(i/8) + i%8) % 5;
@@ -101,6 +111,25 @@ inline bool clearState(const Game& g, Mask expected, unsigned births = 0) {
            g.special == (highest ? highest : created ? 6u : 0u);
 }
 
+inline bool complete(const Game& g) {
+    if (g.score < g.goal) return false;
+    for (auto count : g.left) if (count) return false;
+    return true;
+}
+
+// Recount the board independently of the engine's objective tracker.
+inline bool counts(const Game& g) {
+    unsigned jelly = 0, frost = 0, fruit = 0, chocolate = 0;
+    for (int i = 0; i < 56; ++i) {
+        jelly += g.jelly[i];
+        frost += g.kind[i] == Thick ? 2 : g.kind[i] == Frost;
+        fruit += g.kind[i] == Fruit;
+        chocolate += g.kind[i] == Choc;
+    }
+    return g.left[JellyGoal] == jelly && g.left[FrostGoal] == frost &&
+           g.left[FruitGoal] == fruit && g.left[ChocGoal] == chocolate;
+}
+
 inline const char* deals() {
     Guarded storage;
     Game& g = storage.game;
@@ -109,12 +138,17 @@ inline const char* deals() {
         uint32_t seed = n * 1234567u;
         sr_start(&g, n, seed);
         if (!storage.intact()) return "deal buffer overrun";
-        if (g.level != level || g.colors != (level < 5 ? 5u : 6u) ||
-            g.goal != 700 + 50*level || g.moves != 18) return "level settings";
-        if (g.phase != Phase::Mix || !g.duration || !g.rng || g.score || g.combo) return "initial state";
+        if (g.level != level || (g.colors != 5 && g.colors != 6) || !g.moves || g.moves > 80 ||
+            !g.star2 || g.star2 >= g.star3 || g.boosters != 7) return "level settings";
+        if (level == 1 && (g.goal != 750 || g.moves != 18 || g.colors != 5)) return "first level";
+        if ((level <= 3) != bool(g.goal) || complete(g) || !counts(g) ||
+            memcmp(g.left, g.total, sizeof g.left)) return "campaign goals";
+        if (g.phase != Phase::Mix || !g.duration || !g.rng || g.score || g.combo ||
+            g.stars || g.bonus || g.action) return "initial state";
         for (int i = 0; i < 56; ++i)
-            if (g.marked[i] || g.drop[i] != 7 || g.power[i] || g.born[i] ||
-                g.fired[i] || g.target[i]) return "dirty deal";
+            if (g.marked[i] || (g.kind[i] == Open && g.drop[i] != 7) ||
+                g.power[i] || g.born[i] || g.fired[i] || g.target[i] || g.hit[i] ||
+                g.jelly[i] > 2 || (g.kind[i] && g.jelly[i])) return "dirty deal";
         Game repeat{};
         sr_start(&repeat, n, seed);
         if (memcmp(&repeat, &g, sizeof g)) return "unstable seed";
@@ -448,36 +482,234 @@ inline const char* outcomes() {
     return nullptr;
 }
 
+inline void block(Game& g, int cell, Terrain kind) {
+    g.kind[cell] = kind;
+    g.tiles[cell] = g.power[cell] = 0;
+    unsigned goal = kind == Fruit ? FruitGoal : kind == Choc ? ChocGoal : FrostGoal;
+    if (kind != Gap) {
+        g.left[goal] += kind == Thick ? 2 : 1;
+        g.total[goal] = g.left[goal];
+    }
+}
+
+inline const char* terrain() {
+    Guarded storage;
+    Game& g = storage.game;
+    for (Terrain k : {Gap, Frost, Thick, Choc, Fruit}) {
+        fixture(g);
+        block(g, 27, k);
+        g.power[26] = Fin;
+        if (sr_swap(&g,26,27) || sr_swap(&g,27,26) || sr_boost(&g,Switch,26,27) ||
+            g.boosters != 7 || g.moves != 18 || g.phase != Phase::Ready)
+            return "terrain accepted a swap";
+    }
+
+    // Three in the middle. Orthogonal neighbors take a single hit. The
+    // chocolate at 17 is diagonal and must not be affected.
+    fixture(g, cells({26,27,28}));
+    block(g, 19, Frost);
+    block(g, 35, Thick);
+    block(g, 29, Choc);
+    block(g, 17, Choc);
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Clear || g.hit[19] != Frost || g.hit[35] != Thick ||
+        g.hit[29] != Choc || g.hit[17] || g.kind[19] || g.kind[29] ||
+        g.kind[35] != Frost || g.kind[17] != Choc || !counts(g)) return "terrain neighbor hit";
+    sr_step(&g);
+    if (!validTiles(g) || g.kind[35] != Frost || g.kind[17] != Choc)
+        return "blocker refill";
+
+    // One Beam crosses a gap and reaches a double layer from both sides.
+    fixture(g, cells({26,27,28}));
+    g.power[27] = Row;
+    block(g, 29, Gap);
+    block(g, 30, Thick);
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.kind[29] != Gap || g.hit[29] || g.kind[30] != Frost ||
+        g.hit[30] != Thick || !g.marked[31] || !counts(g)) return "beam terrain hit";
+
+    // The gap stays fixed. Fruit drops into the first vacancy, then leaves
+    // the board once the final candy underneath is removed.
+    fixture(g);
+    block(g, 26, Fruit);
+    block(g, 34, Gap);
+    g.marked[42] = 1;
+    g.phase = Phase::Clear;
+    sr_step(&g);
+    if (g.kind[26] || g.kind[34] != Gap || g.kind[42] != Fruit ||
+        g.left[FruitGoal] != 1 || !validTiles(g)) return "fruit above exit";
+    memset(g.marked,0,sizeof g.marked);
+    g.marked[50] = 1;
+    g.phase = Phase::Clear;
+    sr_step(&g);
+    if (g.kind[50] != Fruit || g.left[FruitGoal] != 1) return "fruit landing";
+    sr_step(&g);
+    if (g.phase != Phase::Clear || g.hit[50] != Fruit || g.left[FruitGoal] ||
+        !counts(g) || !validTiles(g) || g.kind[34] != Gap) return "fruit collection";
+    sr_step(&g);
+    if (!g.tiles[50] || g.kind[50] || !counts(g)) return "fruit exit refill";
+
+    // Corner chocolate has only two neighbors. A paid turn with no damage
+    // allows exactly one spread, even if more than one cascade took place.
+    fixture(g);
+    block(g, 7, Choc);
+    g.power[55] = Fin;
+    g.turn = 1;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Grow || (g.grew != 7 && g.grew != 16) ||
+        g.kind[g.grew-1] != Choc || g.left[ChocGoal] != 2 || !counts(g))
+        return "chocolate growth";
+    sr_step(&g);
+    if (g.phase != Phase::Ready || !playable(g) || g.left[ChocGoal] != 2)
+        return "chocolate spread twice";
+    return storage.intact() ? nullptr : "terrain buffer overrun";
+}
+
+inline const char* objectives() {
+    Guarded storage;
+    Game& g = storage.game;
+    // Collect two of three removed candies and peel one layer from each
+    // covered spot. Jelly stays in place when the column above it falls.
+    fixture(g, cells({26,27,28}));
+    g.goal = 0;
+    g.jelly[26] = 1;
+    g.jelly[27] = 2;
+    g.total[JellyGoal] = g.left[JellyGoal] = 3;
+    g.total[6] = g.left[6] = 2;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Clear || g.left[6] || g.total[6] != 2 ||
+        g.jelly[26] || g.jelly[27] != 1 || g.hit[26] != 1 || g.hit[27] != 1 ||
+        g.left[JellyGoal] != 1 || g.total[JellyGoal] != 3) return "order or jelly progress";
+    sr_step(&g);
+    if (g.jelly[27] != 1 || !counts(g)) return "jelly moved with candy";
+
+    // The nearby objective at 12 outranks a more distant Beam. Require the
+    // Fin to fly there, not merely to clear it via a neighboring blast.
+    for (bool frozen : {false, true}) {
+        fixture(g);
+        g.goal = 0;
+        g.power[26] = Fin;
+        g.power[55] = Row;
+        if (frozen) block(g, 12, Frost);
+        else g.jelly[12] = g.left[JellyGoal] = g.total[JellyGoal] = 1;
+        if (!exchange(g,26,27) || g.target[12] != 28 || g.fired[55] ||
+            g.hit[12] != (frozen ? int(Frost) : 1) || !complete(g) || !counts(g))
+            return "Fin ignored objective";
+    }
+
+    // A high score cannot bypass any unfinished objective.
+    for (unsigned i = 0; i < 10; ++i) {
+        fixture(g);
+        g.moves = g.goal = 0;
+        g.score = 9999;
+        g.left[i] = g.total[i] = 1;
+        g.phase = Phase::Fall;
+        sr_step(&g);
+        if (g.phase != Phase::Lost || g.stars) return "incomplete objective won";
+    }
+    for (unsigned stars = 1; stars <= 3; ++stars) {
+        fixture(g);
+        g.moves = 0;
+        g.score = stars == 1 ? g.goal : stars == 2 ? g.star2 : g.star3;
+        g.phase = Phase::Fall;
+        sr_step(&g);
+        if (g.phase != Phase::Won || g.stars != stars) return "star threshold";
+    }
+    fixture(g);
+    g.moves = 2;
+    g.goal = 0;
+    g.total[1] = 5;
+    g.phase = Phase::Fall;
+    sr_step(&g);
+    if (g.phase != Phase::Bonus || g.bonus != 2 || g.moves) return "missing victory bonus";
+    sr_step(&g);
+    if (g.phase != Phase::Clear) return "bonus clear";
+    sr_step(&g);
+    if (g.phase != Phase::Fall) return "bonus refill";
+    for (int i = 0; i < 128 && g.phase != Phase::Won; ++i) sr_step(&g);
+    if (g.phase != Phase::Won || !g.score || !g.stars || g.stars > 3 ||
+        !storage.intact()) return "bonus finish";
+    return nullptr;
+}
+
+inline const char* boosters() {
+    Guarded storage;
+    Game& g = storage.game;
+    fixture(g);
+    block(g, 4, Gap);
+    block(g, 27, Fruit);
+    block(g, 35, Thick);
+    g.power[55] = Fin;
+    g.power[18] = Prism;
+    g.tiles[18] = 0;
+    g.jelly[11] = 2;
+    g.left[0] = g.total[0] = 2;
+    if (sr_boost(&g, Hammer, 4, 0) || sr_boost(&g, Hammer, 27, 0) ||
+        sr_boost(&g, Hammer, 56, 0) || sr_boost(&g, Switch, 7, 8) ||
+        sr_boost(&g, Switch, 0, 2) || g.boosters != 7) return "illegal booster";
+    if (!sr_boost(&g, Switch, 0, 1) || g.phase != Phase::Swap) return "free switch";
+    sr_step(&g);
+    if (g.phase != Phase::Fall || g.tiles[0] != 2 || g.tiles[1] != 1 ||
+        g.moves != 18 || g.score || g.boosters != 5) return "nonmatching switch";
+    sr_step(&g);
+    if (g.phase != Phase::Ready || sr_boost(&g, Switch, 0, 1)) return "switch reused";
+    if (!sr_boost(&g, Hammer, 35, 0) || g.phase != Phase::Clear ||
+        g.kind[35] != Frost || g.hit[35] != Thick || g.boosters != 4 ||
+        g.moves != 18 || !counts(g)) return "hammer impact";
+    for (int i = 0; i < 128 && g.phase != Phase::Ready; ++i) sr_step(&g);
+    if (g.phase != Phase::Ready || sr_boost(&g, Hammer, 35, 0)) return "hammer reused";
+    const Game before = g;
+    if (!sr_boost(&g, Shuffle, 0, 0) || g.phase != Phase::Mix || g.boosters ||
+        g.score != before.score || g.moves != 18 || !playable(g) ||
+        memcmp(g.kind, before.kind, sizeof g.kind) || memcmp(g.jelly, before.jelly, sizeof g.jelly) ||
+        memcmp(g.left, before.left, sizeof g.left) || memcmp(g.power, before.power, sizeof g.power) ||
+        !memcmp(g.tiles, before.tiles, sizeof g.tiles)) return "shuffle changed rules";
+    sr_step(&g);
+    if (g.phase != Phase::Ready || sr_boost(&g, Shuffle, 0, 0)) return "shuffle reused";
+    sr_start(&g, 1, 42);
+    return storage.intact() && g.boosters == 7 ? nullptr : "booster reset";
+}
+
 inline const char* playthrough() {
     Guarded storage;
     Game& g = storage.game;
     for (unsigned level = 1; level <= Levels; ++level) {
         sr_start(&g, level, 0x91a70000u + level);
         sr_step(&g);
-        // Bound both the round and each cascade independently.
-        for (unsigned moves = 18; moves; --moves) {
-            if (g.phase != Phase::Ready || g.moves != moves || !playable(g))
+        if (g.moves > 80) return "invalid move budget";
+        for (unsigned moves = g.moves; moves; --moves) {
+            if (g.phase != Phase::Ready || g.moves != moves || !playable(g) || !counts(g))
                 return "invalid ready board";
             unsigned previous = g.score;
             if (!sr_swap(&g, g.hintA, g.hintB) || g.phase != Phase::Swap) return "hint refused";
             sr_step(&g);
-            if (g.phase != Phase::Clear || g.chain != 1) return "hint produced no match";
-            for (int step = 0; step < 128 && g.duration; ++step) {
-                if (!storage.intact() || !validTiles(g) || g.moves != moves-1) return "cascade state";
+            if (g.phase != Phase::Clear || g.chain != 1 || g.moves != moves-1)
+                return "hint produced no match";
+            bool bonus = false;
+            for (int step = 0; step < 256 && g.duration; ++step) {
+                if (g.phase == Phase::Bonus) bonus = true;
+                if (!storage.intact() || !validTiles(g) || (!bonus && g.moves != moves-1))
+                    return "cascade state";
                 if (g.phase == Phase::Clear) {
                     if (!g.cleared || g.cleared > 56 || g.award < 10 ||
                         g.score != previous+g.award) return "playthrough score";
-                    previous = g.score;
-                } else if (g.phase != Phase::Fall && g.phase != Phase::Mix) {
+                } else if (g.phase != Phase::Fall && g.phase != Phase::Mix &&
+                           g.phase != Phase::Grow && g.phase != Phase::Bonus) {
                     return "unexpected animation";
                 }
+                previous = g.score;
                 sr_step(&g);
             }
             if (g.duration) return "cascade step limit";
-            if (g.moves != moves-1 || g.score != previous || matched(g.tiles) || !validTiles(g))
+            if (g.score < previous || matched(g.tiles) || !validTiles(g) || !counts(g))
                 return "unsettled round";
-            if (g.score >= g.goal || !g.moves) {
-                if (g.phase != (g.score >= g.goal ? Phase::Won : Phase::Lost))
+            if (complete(g) || !g.moves) {
+                if (g.phase != (complete(g) ? Phase::Won : Phase::Lost) ||
+                    (complete(g) ? !g.stars || g.stars > 3 : g.stars != 0))
                     return "playthrough result";
                 break;
             }
