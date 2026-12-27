@@ -1,14 +1,14 @@
+#include "app.h"
 #include "board.h"
-#include "sound.h"
 
 void setup() {
     Serial.begin(115200);
     if (!Board::begin()) {
         for (;;) delay(1000);
     }
-    Sound::begin();
+    App::begin();
 }
 
 void loop() {
-    delay(10);
+    App::tick();
 }

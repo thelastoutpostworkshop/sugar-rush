@@ -84,9 +84,9 @@
     s32i a5, a2, COLORS
     movi a5, 18
     s32i a5, a2, MOVES
-    movi a5, 60
+    movi a5, 50
     mull a5, a5, a3
-    movi a6, 540
+    movi a6, 700
     add a5, a5, a6
     s32i a5, a2, GOAL
     mov a10, a2
