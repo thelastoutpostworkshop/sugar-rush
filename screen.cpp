@@ -1,6 +1,7 @@
 #include "screen.h"
 #include "art.h"
 #include "candies.h"
+#include "powers_art.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -100,10 +101,9 @@ void number(int x, int y, const char* format, unsigned n, const Font& font, uint
     text(x,y,s,font,c);
 }
 
-void candy(int id, int x, int y, int side=32, int flash=0, bool clip=false) {
-    if (side < 1 || unsigned(id-1)>=6) return;
-    const auto src = candies[id-1];
-    const auto alpha = opacity[id-1];
+void sprite(const uint16_t* src, const uint8_t* alpha, int x, int y,
+            int side, int flash, bool clip, bool flip=false) {
+    if (side < 1) return;
     const int delta = (32<<10)/side;
     for (int j=0, sy=delta/2; j<side; ++j, sy+=delta) {
         const int py = y+j-side/2;
@@ -111,12 +111,22 @@ void candy(int id, int x, int y, int side=32, int flash=0, bool clip=false) {
         const int row = (sy>>10)*32;
         for (int i=0, sx=delta/2; i<side; ++i, sx+=delta) {
             const int px = x+i-side/2;
-            const int p = row+(sx>>10);
+            const int p = row+(flip ? 31-(sx>>10) : (sx>>10));
             if (unsigned(px)>=W || alpha[p]<5) continue;
             const uint16_t c = flash ? mix(src[p],white,flash) : src[p];
             auto& dst = fb[py*W+px];
             dst = alpha[p]>250 ? c : mix(dst,c,alpha[p]);
         }
+    }
+}
+
+void candy(int id, int x, int y, int side=32, int flash=0, bool clip=false, int power=0,
+           bool flip=false) {
+    if (power<=3 && unsigned(id-1)<6)
+        sprite(candies[id-1],opacity[id-1],x,y,side,flash,clip);
+    if (power) {
+        const int badge = power==5 ? 9 : power==4 ? 2+(id?id:1) : power-1;
+        sprite(powerPixels[badge],powerAlpha[badge],x,y,side,flash,clip,flip);
     }
 }
 
@@ -200,6 +210,151 @@ void stats(const Game& g, const Screen& ui) {
 int tileX(int i) { return 28+(i%8)*36; }
 int tileY(int i) { return 28+(i/8)*36; }
 
+// Animation time runs from 0 to 256. The assembly resolver supplies every
+// source and destination, including chain reactions and Prism conversions.
+int limit(int v, int low, int high) { return v<low ? low : v>high ? high : v; }
+constexpr uint16_t glow[] = {white, rgb(0xff5888), gold, rgb(0x34efff),
+                              rgb(0xadff55), rgb(0xf688ff), rgb(0xffa739)};
+
+void beam(int x, int y, int t, bool vertical, uint16_t color) {
+    if (t<=0 || t>=224) return;
+    int length = t*3, width = t<120 ? 5 : 1+(224-t)/25;
+    int p = vertical ? y : x;
+    int lo = limit(p-length,10,298);
+    int hi = limit(p+length,10,vertical ? 261 : 297);
+    for (int d=-width; d<=width; ++d) {
+        uint16_t c = (d==0 || d==1) ? white : d==width || d==-width ? pink : color;
+        if (vertical) box(x+d,lo,1,hi-lo+1,0,c);
+        else span(lo,y+d,hi-lo+1,c);
+    }
+    for (int dir=-1; dir<=1; dir+=2) {
+        int q = p+length*dir;
+        if (q>12 && q<(vertical ? 259 : 295))
+            shine(vertical ? x : q, vertical ? q : y, 9, white);
+        // Moving chevrons keep showing direction once the front has passed.
+        for (int d=10+(t%36); d<length && d<288 && t<165; d+=36) {
+            int head = p+d*dir;
+            if (head<18 || head>(vertical ? 253 : 289)) continue;
+            for (int j=-6; j<=6; ++j) {
+                int a = head-dir*(j<0?-j:j);
+                if (vertical) box(x+j,a-1,1,3,0,white);
+                else span(a-1,y+j,3,white);
+            }
+        }
+    }
+}
+
+// A sugar ring drawn in octants, without trigonometry or a scratch buffer.
+void ring(int x, int y, int r, int w, uint16_t color) {
+    auto dot = [&](int u, int v) {
+        if (unsigned(u-10)<288 && unsigned(v-10)<252)
+            box(u-w/2,v-w/2,w,w,1,color);
+    };
+    int d = 1-r;
+    for (int i=0; i<=r; ++i) {
+        for (int dir=-1; dir<=1; dir+=2) {
+            dot(x+i,y+dir*r); dot(x-i,y+dir*r);
+            dot(x+r,y+dir*i); dot(x-r,y+dir*i);
+        }
+        if (d>=0) d -= 2*--r;
+        d += 2*i+3;
+    }
+}
+
+void burst(int x, int y, int t, int size, uint16_t color) {
+    if (t<=0 || t>=220) return;
+    const int radius = size*t*(440-t)/(220*220);
+    if (t<176 && size>=54) {
+        ring(x,y,radius,t<116 ? 5 : 3,pink);
+        ring(x,y,radius-1,t<116 ? 3 : 1,gold);
+        ring(x,y,radius*3/4,1,cream);
+    }
+    static constexpr int arc[] = {16,15,11,6,0,-6,-11,-15,-16,-15,-11,-6,0,6,11,15};
+    for (int i=0; i<16; ++i) {
+        int r = size*t/(i%2 ? 205 : 165);
+        int u = x+r*arc[i]/16, v = y+r*arc[(i+4)%16]/16;
+        if (unsigned(u-10)>=288 || unsigned(v-10)>=252) continue;
+        shine(u,v,(220-t)/26+1,i%2 ? color : cream);
+    }
+    if (t<116) shine(x,y,18-t/7,white);
+}
+
+void swim(const Game& g, int src, int dst, int t) {
+    int phase = limit((t-22)*256/151,0,256);
+    if (!phase || t>213) return;
+    const int x = tileX(src), y = tileY(src);
+    const int dx = tileX(dst)-x, dy = tileY(dst)-y;
+    const int bend = (y+tileY(dst)>272 ? -1 : 1)*(26+dst%3*12);
+    const int id = g.tiles[src] ? g.tiles[src] : 3;
+    for (int j=8; j>=0; --j) {
+        int p = phase-j*8;
+        if (p<0) continue;
+        int u = x+dx*p/256;
+        int v = limit(y+dy*p/256+bend*p*(256-p)/16384,23,249);
+        if (j) shine(u,v,5-j/2,j%2 ? glow[id] : white);
+        else {
+            candy(id,u,v,t>173 ? (214-t)*32/41 : 32,0,true,4,dx<0);
+            if ((g.combo==14 || g.combo==34) && t<174) {
+                int badge = g.combo==34 ? 2 : (g.power[g.from]==2 || g.power[g.to]==2);
+                sprite(powerPixels[badge],powerAlpha[badge],u+(dx<0?7:-7),v-7,19,0,true);
+            }
+        }
+    }
+}
+
+void fireworks(const Game& g, int t) {
+    int cx = tileX(g.to), cy = tileY(g.to);
+    if (g.combo==11 || g.combo==13) {
+        int spread = g.combo==13 ? 36 : 0;
+        for (int d=-spread; d<=spread; d+=36) {
+            if (unsigned(cx+d-10)<288) beam(cx+d,cy,t-12,true,mint);
+            if (unsigned(cy+d-10)<252) beam(cx,cy+d,t-12,false,gold);
+        }
+    }
+    if (g.combo==33) burst(cx,cy,t,104,gold);
+    if (g.combo==55) {
+        for (int i=0; i<7; ++i) beam(cx,28+i*36,t-i*9,false,glow[1+i%6]);
+    }
+    for (unsigned i=0; i<56; ++i) {
+        if (!g.fired[i]) continue;
+        const int x = tileX(i), y = tileY(i);
+        const int id = g.tiles[i];
+        const bool pair = g.combo && (i==g.to || i==g.from);
+        // A Prism fires its original partner along with the converted candies.
+        if (pair && g.fired[i]!=5 && g.combo!=15 && g.combo!=35) continue;
+        int p = t;
+        if (g.combo==15 || g.combo==35 || g.combo==45)
+            p -= 52+(i%5)*9;
+        if (g.target[i]) p = (t-160)*3;
+        switch (g.fired[i]) {
+            case 1: case 2: beam(x,y,p,g.fired[i]==2,glow[id]); break;
+            case 3: burst(x,y,p,59,glow[id]); break;
+            case 5:
+                if (g.combo==55) break;
+                // Send a trail of moving rainbow sparks to each affected candy.
+                for (int j=0; j<56; ++j) if (g.marked[j]) {
+                    for (int k=0; k<4; ++k) {
+                        const int d = t*2-20*k;
+                        if (d<0 || d>256) continue;
+                        shine(x+(tileX(j)-x)*d/256,y+(tileY(j)-y)*d/256,
+                              5-k,k ? glow[1+(j+k)%6] : white);
+                    }
+                }
+                break;
+        }
+    }
+    for (int i=0; i<56; ++i) if (g.target[i]) {
+        swim(g,g.target[i]-1,i,t);
+        if (t>164) {
+            const int x = tileX(i), y = tileY(i), p = (t-164)*3;
+            if (g.combo==14 && g.fired[i]!=1 && g.fired[i]!=2)
+                beam(x,y,p,g.power[g.from]==2 || g.power[g.to]==2,mint);
+            else if (g.combo==34 && g.fired[i]!=3) burst(x,y,p,59,gold);
+            else shine(x,y,1+(256-t)/7,white);
+        }
+    }
+}
+
 void tiles(const Game& g, const Screen& ui, uint32_t now) {
     int t = g.duration ? int((now-ui.phaseStart)*256/g.duration) : 0;
     if (t>256) t=256;
@@ -209,6 +364,7 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
     const int pulse = beat < 10 ? beat : 19-beat;
     for (unsigned i=0; i<56; ++i) {
         int x = tileX(i), y = tileY(i), side = 32, flash = 0;
+        int power = g.power[i];
         if (g.phase==Phase::Ready && (int(i)==ui.selected || (hint && (i==g.hintA || i==g.hintB)))) {
             const bool chosen = ui.selected>=0;
             box(x-18,y-18,36,36,7,chosen ? gold : mix(grape,mint,90+18*pulse));
@@ -220,16 +376,24 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
                 x += (tileX(other)-x)*ease/256;
                 y += (tileY(other)-y)*ease/256;
             }
+        } else if (g.phase==Phase::Clear && g.born[i]) {
+            if (t>95) power = g.born[i];
+            side = 32+limit(8-(t>135?t-135:135-t)/10,0,8);
+            flash = limit(210-(t>95?t-95:95-t)*3,0,210);
+            burst(x,y,t-48,34,gold);
         } else if (g.phase==Phase::Clear && g.marked[i]) {
-            side = t<70 ? 32+t/13 : 37*(256-t)/186;
-            flash = t<70 ? t*2 : 130;
+            if (g.fired[i] && t>20) power = g.fired[i];
+            int p = g.target[i] ? limit((t-151)*256/105,0,256) : t;
+            side = p<70 ? 32+p/13 : 37*(256-p)/186;
+            flash = p<70 ? p*2 : 130;
         } else if ((g.phase==Phase::Fall || g.phase==Phase::Mix) && g.drop[i]) {
             // Accelerate to the landing, followed by a small rebound.
             if (t<200) y -= (36*g.drop[i])*(40000-t*t)/40000;
             else y -= ((t-200)*(256-t))/210;
         }
-        candy(g.tiles[i],x,y,side,flash,true);
+        candy(g.tiles[i],x,y,side,flash,true,power);
     }
+    if (g.phase==Phase::Clear && g.special) fireworks(g,t);
     if (g.phase==Phase::Mix && g.score) {
         box(71,115,166,42,16,plum);
         text(154,136,"REMIX!",normal,mint);
@@ -240,14 +404,14 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
         int x=tileX(i), y=tileY(i);
         sumX += x;
         sumY += y;
-        if (g.phase==Phase::Clear && t>50) {
+        if (g.phase==Phase::Clear && t>(g.target[i] ? 172 : 50)) {
             int d=t/13;
             shine(x-d,y-d,4,cream);
             shine(x+d,y-d/2,3,gold);
             shine(x-d/2,y+d,2,mint);
         }
     }
-    if (!g.cleared) return;
+    if (!g.cleared || (g.special && g.phase==Phase::Clear && t<176)) return;
     int x=sumX/int(g.cleared), y=sumY/int(g.cleared);
     int rise = g.phase==Phase::Clear ? t/18 : 14+t/18;
     char award[24];
@@ -260,9 +424,37 @@ void tiles(const Game& g, const Screen& ui, uint32_t now) {
     text(x,y,award,normal,g.special ? mint : gold);
 }
 
+void guide() {
+    box(10,7,460,264,22,plum);
+    box(10,3,460,264,22,cream);
+    box(13,6,454,258,20,grape);
+    box(16,9,448,252,18,rgb(0x43246e));
+    text(240,25,"HOW TO PLAY",normal,gold);
+    text(240,46,"SWIPE OR TAP NEIGHBORS. MATCH 3 TO SCORE.",small,white);
+    struct Card { int color,power; const char *name,*action; };
+    static constexpr Card cards[] = {
+        {1,2,"LINE OF 4 / BEAM","FIRES ACROSS IT"},
+        {4,3,"T OR L / NOVA","BLASTS 3 X 3"},
+        {3,4,"SQUARE / FIN","HUNTS A CANDY"},
+        {0,5,"LINE OF 5+ / PRISM","CLEARS ONE COLOR"},
+    };
+    for (int i=0; i<4; ++i) {
+        const Card& card = cards[i];
+        const int x = i%2 ? 243 : 24, y = 60+47*(i/2);
+        box(x,y,213,43,9,rgb(0x2b1551));
+        candy(card.color,x+21,y+22,32,0,false,card.power);
+        text(x+123,y+12,card.name,small,mint);
+        text(x+123,y+31,card.action,small,white);
+    }
+    text(240,163,"MATCH A POWER OR SWAP TWO FOR A COMBO.",small,cream);
+    text(240,181,"SWAP A FIN OR PRISM WITH ANY CANDY.",small,cream);
+    button(240,216,178,"GOT IT");
+    text(240,251,"REACH YOUR GOAL IN 18 MOVES",small,gold);
+}
+
 void dialog(const Game& g, const Screen& ui, uint32_t now) {
     for (int p=0; p<W*H; ++p) fb[p]=mix(fb[p],rgb(0x1b0f3e),155);
-    const bool guide = ui.page==Page::Guide;
+    if (ui.page==Page::Guide) return guide();
     const bool pause = ui.page==Page::Pause;
     const bool win = ui.page==Page::Result && g.phase==Phase::Won;
     if (win) {
@@ -275,18 +467,9 @@ void dialog(const Game& g, const Screen& ui, uint32_t now) {
     box(54,12,372,245,26,cream);
     box(57,15,366,239,24,grape);
     box(60,18,360,232,22,rgb(0x43246e));
-    const char* title = guide ? "HOW TO PLAY" : pause ? "PAUSED" :
+    const char* title = pause ? "PAUSED" :
                         win ? (g.level==Levels ? "ALL CLEAR!" : "LEVEL CLEAR!") : "OUT OF MOVES";
     text(240,45,title,big,gold);
-    if (guide) {
-        text(240,77,"SWIPE OR TAP TWO NEIGHBORS",small,white);
-        text(240,102,"MATCH 3 TO SCORE",small,cream);
-        text(240,125,"4 CLEARS A LINE",small,mint);
-        text(240,148,"5+ CLEARS THAT COLOR",small,mint);
-        text(240,173,"REACH THE GOAL IN 18 MOVES",small,cream);
-        button(240,216,178,"GOT IT");
-        return;
-    }
     candy(win ? 2 : 1,112,101,43);
     candy(win ? 2 : 1,368,101,43);
     number(240,83,"LEVEL %02u",g.level,small,lilac);

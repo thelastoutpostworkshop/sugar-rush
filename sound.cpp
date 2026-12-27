@@ -13,6 +13,23 @@ constexpr int frames = rate / 200;  // 5 ms between checks for new effects
 constexpr int perMs = rate / 1000;
 float sine[256];
 
+// The engine orders pairs by the first power, then the second. Stagger the
+// two gestures so the second one cuts through the tail of the first.
+struct Pair { Fx first, second; int delayMs; };
+constexpr Pair pairs[] = {
+  {Fx::Beam, Fx::Beam,   88}, {Fx::Beam, Fx::Nova, 145},
+  {Fx::Beam, Fx::Fin,   114}, {Fx::Beam, Fx::Prism, 165},
+  {Fx::Nova, Fx::Nova,  214}, {Fx::Nova, Fx::Fin,  152},
+  {Fx::Nova, Fx::Prism, 190}, {Fx::Fin,  Fx::Fin,  128},
+  {Fx::Fin,  Fx::Prism, 205}, {Fx::Prism, Fx::Prism, 232}
+};
+constexpr int pairCount = sizeof(pairs) / sizeof(pairs[0]);
+constexpr int depths = 8;
+constexpr int variations(Fx fx) {
+  if (fx == Fx::Combo) return pairCount;
+  return fx == Fx::Pop || fx == Fx::Special ? depths : 1;
+}
+
 // Each layer is a continuous pitch sweep or a burst of filtered noise.
 // Negative age schedules a delayed sparkle without blocking the game.
 struct Layer {
@@ -38,6 +55,44 @@ struct Mixer {
     constexpr float hz = 4294967296.f / rate;
     *v = {-delayMs * perMs, length, attackMs * perMs, peak, 0,
           uint32_t(fromHz * hz), int32_t((toHz - fromHz) * hz / length), 1.f / length};
+  }
+
+  // A pair can use up to six layers per power. The follow-up has a different
+  // contour even when two identical pieces fire in succession.
+  void power(Fx fx, int t, bool follow) {
+    switch (fx) {
+      case Fx::Beam:  // Bright zap with a thin reflection behind it.
+        add(t, 187, follow ? 530 : 1910, follow ? 2840 : 260, 2850, 4);
+        add(t + 3, 119, follow ? 795 : 2650, follow ? 3190 : 490, 1100);
+        add(t, 68, 0, 0, 2000, 3);
+        add(t + 77, 163, follow ? 1180 : 1540, 350, 1260, 6);
+        break;
+      case Fx::Nova:  // Hard shell crack, round impact and a longer noise tail.
+        add(t, 91, 990, 176, 1890, 1);
+        add(t + 9, 330, follow ? 395 : 472, 91, 2880, 7);
+        add(t + 2, 246, 0, 0, 2660, 4);
+        add(t + 71, 288, follow ? 286 : 335, 93, 1510, 13);
+        add(t + 91, 318, 0, 0, 1480, 23);
+        break;
+      case Fx::Fin: {  // A diving whistle and the bubbles it leaves behind.
+        const int f = follow ? 915 : 710;
+        add(t, 136, f, 2530, 2650, 12);
+        add(t + 5, 150, 0, 0, 1780, 22);
+        add(t + 84, 89, 2050, f, 1940, 5);
+        add(t + 147, 77, f - 250, f * 2, 3180);
+        add(t + 192, 91, f + 155, f * 3, 1850);
+        break;
+      }
+      case Fx::Prism:  // A glassy sweep fans out into glints.
+        add(t, 333, follow ? 2310 : 480, follow ? 355 : 2490, 2780, 32);
+        add(t + 21, 294, follow ? 2020 : 750, follow ? 290 : 2830, 1470, 44);
+        add(t, 371, 0, 0, 2250, 28);
+        add(t + 91, 165, 2490, 2090, 1240);
+        add(t + 160, 185, 1740, 2080, 1320);
+        add(t + 228, 215, 2740, 3030, 1100);
+        break;
+      default: break;
+    }
   }
 
   void trigger(Fx fx, int depth) {
@@ -86,6 +141,26 @@ struct Mixer {
         add(12, 440, 715, 113, 1570, 15);
         add(160, 245, 0, 0, 1550, 25);
         break;
+      case Fx::Forge:  // A sugar shell snaps into place and shimmers.
+        add(0, 69, 790, 340, 2950, 1);
+        add(0, 28, 0, 0, 2190, 1);
+        add(24, 156, 520, 2150, 2350, 8);
+        add(71, 257, 1620, 1810, 1630);
+        add(76, 194, 2530, 2400, 1180);
+        break;
+      case Fx::Beam:
+      case Fx::Nova:
+      case Fx::Fin:
+      case Fx::Prism:
+        power(fx, 0, false);
+        break;
+      case Fx::Combo: {
+        if (depth < 1 || depth > pairCount) break;
+        const Pair& pair = pairs[depth - 1];
+        power(pair.first, 0, false);
+        power(pair.second, pair.delayMs, true);
+        break;
+      }
     }
   }
 
@@ -184,7 +259,8 @@ void mute(bool value) {
 
 void play(Fx fx, int strength) {
   if (!task || muted) return;
-  const unsigned depth = strength < 1 ? 1 : strength > 8 ? 8 : strength;
+  const int limit = variations(fx);
+  const unsigned depth = strength < 1 ? 1 : strength > limit ? limit : strength;
   xTaskNotify(task, (depth << 8) | unsigned(fx), eSetValueWithOverwrite);
 }
 
@@ -196,22 +272,25 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
   // The game loop owns this scratch space. Never queue audio to the live worker.
   static Mixer probe;
   static int16_t pcm[frames * 2];
-  unsigned popCrossings = 0;
-  constexpr int count = int(Fx::Lose) + 1;
-  for (int id = 0; id <= count; ++id) {
-    // One extra run measures the pitch of a long cascade against a normal pop.
-    const bool cascade = id == count;
-    const Fx fx = cascade ? Fx::Pop : Fx(id);
+  constexpr int cueCount = int(Fx::Combo) + pairCount;
+  uint32_t signatures[cueCount + 2 * (depths - 1)];
+  unsigned previews = 0, popCrossings = 0;
+  auto preview = [&](Fx fx, int strength) -> const char* {
     probe = {};
-    probe.trigger(fx, cascade ? 8 : 1);
+    probe.trigger(fx, strength);
+    uint32_t signature = 2166136261u;
     unsigned crossings = 0, audible = 0;
     int previous = 0;
     bool busy = true;
-    for (int block = 0; busy && block < rate / frames; ++block) {
+    const int limitMs = fx == Fx::Combo ? 700 : fx == Fx::Forge ? 400 :
+                        fx >= Fx::Beam ? 520 : 1000;
+    for (int block = 0; busy; ++block) {
+      if ((block + 1) * frames >= limitMs * perMs) return "effect timed out";
       busy = probe.render(pcm, false);
       for (int i = 0; i < frames; ++i) {
         const int sample = pcm[2*i];
         if (sample != pcm[2*i+1]) return "stereo mismatch";
+        signature = (signature ^ uint16_t(sample)) * 16777619u;
         const unsigned level = sample < 0 ? -sample : sample;
         if (level >= 7500) return "effect hit limiter";
         if (level > peak) peak = level;
@@ -221,13 +300,22 @@ const char* checkEffects(unsigned& effects, unsigned& peak) {
         previous = sample;
       }
     }
-    if (busy) return "effect timed out";
     if (audible < frames || previous != 0) return "bad effect envelope";
-    if (cascade) {
-      if (!popCrossings || crossings <= popCrossings) return "pop pitch did not rise";
-    } else {
-      if (fx == Fx::Pop) popCrossings = crossings;
-      ++effects;
+    if (fx == Fx::Pop) {
+      if (strength == 1) popCrossings = crossings;
+      if (strength == depths && (!popCrossings || crossings <= popCrossings))
+        return "pop pitch did not rise";
+    }
+    for (unsigned i = 0; i < previews; ++i)
+      if (signatures[i] == signature) return "duplicate effect";
+    signatures[previews++] = signature;
+    return nullptr;
+  };
+  for (int id = 0; id <= int(Fx::Combo); ++id) {
+    const Fx fx = Fx(id);
+    for (int strength = 1; strength <= variations(fx); ++strength) {
+      if (const char* failure = preview(fx, strength)) return failure;
+      if (strength == 1 || fx == Fx::Combo) ++effects;
     }
   }
 

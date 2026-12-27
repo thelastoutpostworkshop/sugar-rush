@@ -43,7 +43,7 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     ui.audio = true;
     sr_start(&g,1,0x12345678);
     sr_step(&g);
-    uint32_t seen[12]{};
+    uint32_t seen[24]{};
     unsigned frames = 0;
     auto draw = [&](Page page, uint32_t now) {
         ui.page = page;
@@ -78,6 +78,26 @@ const char* checkFrames(uint16_t* buf, JsonObject metrics) {
     if (!draw(Page::Result,100)) return "Win redraw";
     g.phase = Phase::Lost;
     if (!draw(Page::Result,100)) return "Loss redraw";
+
+    // Check actual states from the assembly, including both halves of a
+    // flight. Decode the pair before rendering so a missing effect fails.
+    EngineChecks::fixture(g,EngineChecks::cells({0,2,8,9}));
+    if (!EngineChecks::exchange(g,2,1) || g.born[1]!=EngineChecks::Fin ||
+        !draw(Page::Play,g.duration*2/3)) return "Fin creation redraw";
+    sr_step(&g);
+    if (!draw(Page::Play,g.duration/2)) return "New power falling";
+    const int types[] = {1,3,4,5};
+    for (int a : types) for (int b : types) {
+        if (a>b) continue;
+        EngineChecks::fixture(g,EngineChecks::cells({4,21,26,27,37,49}));
+        g.power[26]=a;
+        g.power[27]=b;
+        if (a==5) g.tiles[26]=0;
+        if (b==5) g.tiles[27]=0;
+        if (!EngineChecks::exchange(g,26,27) || g.combo!=unsigned(a*10+b) ||
+            !draw(Page::Play,g.duration/2)) return "Combo redraw";
+        if (g.combo==34 && !draw(Page::Play,g.duration*3/4)) return "Fin impact redraw";
+    }
     return nullptr;
 }
 
@@ -118,6 +138,9 @@ constexpr Check checks[] = {
     {"deals",engine<EngineChecks::deals>},
     {"swaps",engine<EngineChecks::swaps>},
     {"matches",engine<EngineChecks::matches>},
+    {"powers",engine<EngineChecks::powers>},
+    {"combos",engine<EngineChecks::combos>},
+    {"chains",engine<EngineChecks::chains>},
     {"gravity",engine<EngineChecks::gravity>},
     {"outcomes",engine<EngineChecks::outcomes>},
     {"playthrough",engine<EngineChecks::playthrough>},

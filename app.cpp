@@ -67,9 +67,20 @@ void Session::advance(uint32_t now) {
         case Phase::Reject:
             cue(Fx::Reject);
             break;
-        case Phase::Clear:
-            cue(game.special ? Fx::Special : Fx::Pop,game.chain);
+        case Phase::Clear: {
+            // The assembly engine already resolved the wave. Select its sound.
+            static constexpr Fx effects[] = {
+                Fx::Pop, Fx::Beam, Fx::Beam, Fx::Nova, Fx::Fin, Fx::Prism, Fx::Forge
+            };
+            static constexpr uint8_t pairs[] = {11,13,14,15,33,34,35,44,45,55};
+            if (game.combo) {
+                for (unsigned i=0; i<sizeof pairs; ++i)
+                    if (game.combo==pairs[i]) cue(Fx::Combo,i+1);
+            } else {
+                cue(effects[game.special],game.chain);
+            }
             break;
+        }
         case Phase::Mix:
             cue(Fx::Mix);
             break;

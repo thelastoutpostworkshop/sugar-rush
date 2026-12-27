@@ -101,19 +101,21 @@ class Xtensa:
                     else:
                         struct.pack_into('<I', mem, addr, r[d])
                 case 'add': r[d] = (r[a] + r[b]) & MASK
-                case 'addi': r[d] = (r[a] + b) & MASK
+                case 'addi' | 'addmi': r[d] = (r[a] + b) & MASK
                 case 'sub': r[d] = (r[a] - r[b]) & MASK
                 case 'abs': r[d] = abs(signed(r[a]))
                 case 'min': r[d] = min(signed(r[a]), signed(r[b])) & MASK
                 case 'max': r[d] = max(signed(r[a]), signed(r[b])) & MASK
                 case 'mull': r[d] = (r[a] * r[b]) & MASK
                 case 'remu': r[d] = r[a] % r[b]
+                case 'and': r[d] = r[a] & r[b]
                 case 'or': r[d] = r[a] | r[b]
                 case 'xor': r[d] = r[a] ^ r[b]
                 case 'slli': r[d] = (r[a] << b) & MASK
                 case 'srli': r[d] = r[a] >> b
                 case 'extui': r[d] = (r[a] >> b) & ((1 << c) - 1)
                 case 'j': nxt = d
+                case 'bltz': nxt = a if signed(r[d]) < 0 else nxt
                 case 'beqz': nxt = a if r[d] == 0 else nxt
                 case 'bnez': nxt = a if r[d] != 0 else nxt
                 case 'beq': nxt = b if r[d] == r[a] else nxt
