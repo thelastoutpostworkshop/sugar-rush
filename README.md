@@ -1,5 +1,7 @@
 # Sugar Rush 4.0
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/thelastoutpostworkshop) [![Donate via PayPal](https://img.shields.io/badge/Donate_via_PayPal-003087?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=GF3QFYJ2BX9SA)
+
 **200 levels. 20 worlds. 600 stars.** Join Pip the marshmallow bunny on a trip from Berry Hills to Crystal Confectionery. Crack the frosting, rescue the cubs and take on Baron Brulee at the end of each world.
 
 ![Pip on the Sugar Rush title screen with Play Level, Map and Rewards](docs/title.png)
