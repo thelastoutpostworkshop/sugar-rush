@@ -4,6 +4,19 @@
 
 ![Pip on the Sugar Rush title screen with Play Level, Map and Rewards](docs/title.png)
 
+## Install Sugar Rush
+
+You’ll need the **Guition JC4827W543C** with GT911 capacitive touch. Check the final **C** on your board or order. The **JC4827W543R** uses a different touchscreen and needs different firmware.
+
+Installing the game replaces the current firmware and may overwrite saved data. Back up anything you want to keep before you start.
+
+1. Connect the board to your computer with a **USB data cable**. Close any serial monitors.
+2. Open the [Workshop firmware installer](https://thelastoutpostworkshop.github.io/firmware/) in **Chrome or Edge**. Search for **Sugar Rush** and click **View firmware**.
+3. Select **Guition JC4827W543C — Capacitive touch** and check the confirmation box.
+4. Click **Upload firmware**, choose your board’s USB serial port and keep the board connected until the upload finishes.
+
+When the board restarts, look for Pip on the title screen.
+
 ## Your first game
 
 Tap **Play Level**, then **Continue** on the world postcard. Check your goals and tap **Start**. Pip will highlight a move when you meet a new challenge. Swipe the lit pair, or tap elsewhere to try your own move.
@@ -138,4 +151,4 @@ The game saves your best stars, unlocked levels, coins, tools, streak, stats and
 
 Sugar Rush runs offline on the **Guition JC4827W543C** touchscreen with a speaker connected to P7. There are no ads, accounts or real-money purchases.
 
-[Build Sugar Rush for your board](docs/BUILD.md) · [MIT license](LICENSE)
+[Build from source](docs/BUILD.md) · [MIT license](LICENSE)
