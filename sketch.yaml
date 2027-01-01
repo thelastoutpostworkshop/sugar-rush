@@ -14,6 +14,7 @@ profiles:
       bits: "8"
       parity: none
       stop_bits: one
+    remove_local_paths: true
   jc4827w543c-test:
     build_properties:
       - compiler.cpp.extra_flags=-DSUGAR_RUSH_TESTS=1
