@@ -1,0 +1,88 @@
+{
+  "id": "sugar-rush",
+  "name": "Sugar Rush",
+  "category": "Games",
+  "summary": "Match sweets, rescue cubs and challenge Baron Brulee across 200 levels in 20 worlds.",
+  "description": "Join Pip the marshmallow bunny on a trip from Berry Hills to Crystal Confectionery. Swipe or tap two candies to swap them. Combine Beams, Novas, Fins and Prisms to break through frosting and hunt for all 600 stars. Play offline with daily challenges, saved progress and a different tune in every world.",
+  "repository": "thelastoutpostworkshop/sugar-rush",
+  "youtubeUrl": null,
+  "preferredVariantId": "jc4827w543c",
+  "boardChoicesConfirmedFor": [
+    "jc4827w543c"
+  ],
+  "board": {
+    "id": "jc4827w543",
+    "name": "Guition JC4827W543",
+    "chip": "ESP32-S3",
+    "flashBytes": 4194304,
+    "psram": "OPI",
+    "fqbn": "esp32:esp32:esp32s3",
+    "options": {
+      "UploadSpeed": "921600",
+      "USBMode": "hwcdc",
+      "CDCOnBoot": "cdc",
+      "MSCOnBoot": "default",
+      "DFUOnBoot": "default",
+      "UploadMode": "default",
+      "CPUFreq": "240",
+      "FlashMode": "qio",
+      "FlashSize": "4M",
+      "PartitionScheme": "huge_app",
+      "DebugLevel": "none",
+      "PSRAM": "opi",
+      "LoopCore": "1",
+      "EventsCore": "1",
+      "EraseFlash": "none",
+      "JTAGAdapter": "default",
+      "ZigbeeMode": "default"
+    },
+    "offsets": {
+      "bootloader": 0,
+      "partitions": 32768,
+      "boot_app0": 57344,
+      "app": 65536
+    },
+    "appBytes": 3145728,
+    "nvs": {
+      "offset": 36864,
+      "size": 20480
+    }
+  },
+  "variants": [
+    {
+      "id": "jc4827w543c",
+      "label": "Guition JC4827W543C — Capacitive touch",
+      "identifyBy": "Check the order or board label for JC4827W543C ending in C and GT911 capacitive touch. The JC4827W543R has a resistive screen and needs different firmware.",
+      "buyLinks": {
+        "aliexpress": "https://s.click.aliexpress.com/e/_oEHbBud"
+      },
+      "board": {
+        "model": "JC4827W543C",
+        "display": "NV3041A",
+        "touch": "GT911",
+        "touchType": "Capacitive",
+        "details": {
+          "Display resolution": "480 × 272 landscape",
+          "Audio": "Connect a speaker to P7 for music, effects and voice."
+        }
+      },
+      "profile": "jc4827w543c"
+    }
+  ],
+  "versionFile": "version.h",
+  "versionDefine": "SUGAR_RUSH_VERSION",
+  "marker": "Sugar Rush {version}",
+  "forbiddenMarkers": [
+    "GT911 product ID read failed",
+    "Volume slider redraw",
+    "Display, touch or framebuffer initialization failed"
+  ],
+  "appFile": "sugar-rush.bin",
+  "screenshot": "docs/finale.png",
+  "notes": "Sugar Rush 4.0.0 doubles the campaign to 200 levels. Take on the Baron every tenth level, rescue hidden cubs and finish the last ten puzzles on two boards with one move budget.\n\nShorter swipes now register more easily. You can also tap two neighbors to swap them. The music is louder, and the speaker menu lets you adjust music, effects and voice separately.",
+  "include": [
+    "LICENSE",
+    "THIRD_PARTY.md"
+  ],
+  "notesVersion": "4.0.0"
+}
